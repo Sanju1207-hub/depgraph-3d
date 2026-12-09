@@ -152,7 +152,13 @@ export default function Hud(props: HudProps) {
         onToggleCircular={onToggleCircular}
         onToggleOrphans={onToggleOrphans}
       />
-      <div className="graph-status mono"><span className="status-live" />INTERACTIVE GRAPH <span className="status-divider">/</span> {data.links.length} LINKS</div>
+      <div className="graph-status mono">
+        <span>{data.links.length} links</span>
+        <span className="status-divider" aria-hidden="true">·</span>
+        <span>Built by Majji Sanjay</span>
+        <span className="status-divider" aria-hidden="true">·</span>
+        <a href="https://github.com/Sanju1207-hub/depgraph-3d" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
       <ChapterTour tourStep={tourStep} onTourStep={onTourStep} />
 
       <AnimatePresence>

@@ -5,8 +5,7 @@ interface ChapterTourProps {
   onTourStep: (step: number) => void
 }
 
-const chapters = ['The Entry Gate', 'The Core Sanctuaries', 'The Sacred Flows', 'Shadow Loops & Orphans', 'Free Exploration']
-const numerals = ['I', 'II', 'III', 'IV', 'V']
+const chapters = ['Entry Points', 'Core Modules', 'Import Flows', 'Circular & Orphans', 'Free Explore']
 
 export default function ChapterTour({ tourStep, onTourStep }: ChapterTourProps) {
   const advance = (event: WheelEvent<HTMLElement>) => {
@@ -16,8 +15,8 @@ export default function ChapterTour({ tourStep, onTourStep }: ChapterTourProps) 
   }
 
   return (
-    <nav className="chapter-tour hud-panel" aria-label="Guided 3D camera tour" onWheel={advance}>
-      <span className="chapter-label">CAMERA TOUR</span>
+    <nav className="chapter-tour hud-panel" aria-label="Dependency graph views" onWheel={advance}>
+      <span className="chapter-label">VIEWS</span>
       {chapters.map((chapter, index) => (
         <button
           type="button"
@@ -27,7 +26,7 @@ export default function ChapterTour({ tourStep, onTourStep }: ChapterTourProps) 
           aria-current={tourStep === index ? 'step' : undefined}
           onClick={() => onTourStep(index)}
         >
-          <span>{numerals[index]}</span><b>{chapter}</b>
+          <span>{index + 1}</span><b>{chapter}</b>
         </button>
       ))}
     </nav>

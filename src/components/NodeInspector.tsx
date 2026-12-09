@@ -16,10 +16,10 @@ interface NodeInspectorProps {
 
 type InspectorTab = 'overview' | 'code' | 'impact'
 
-const tabs: Array<{ id: InspectorTab; index: string; label: string }> = [
-  { id: 'overview', index: '01', label: 'OVERVIEW' },
-  { id: 'code', index: '02', label: 'CODE' },
-  { id: 'impact', index: '03', label: 'IMPACT' },
+const tabs: Array<{ id: InspectorTab; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'code', label: 'Code' },
+  { id: 'impact', label: 'Impact' },
 ]
 
 const tabEase = [0.16, 1, 0.3, 1] as const
@@ -187,7 +187,7 @@ export default function NodeInspector({
         <nav className="inspector-tabs" aria-label="Inspector tabs">
           {tabs.map((item) => (
             <button type="button" key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>
-              <span>{item.index}</span>{item.label}
+              {item.label}
             </button>
           ))}
         </nav>

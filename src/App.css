@@ -1,4 +1,5 @@
 .app-shell{position:relative;width:100%;height:100%;overflow:hidden;background:#09090b;isolation:isolate}
+.app-content{position:absolute;inset:0}
 .graph-canvas{position:absolute;inset:0;z-index:0}
 .graph-canvas>div{width:100%;height:100%}
 .hud-layer{position:absolute;z-index:10;inset:0;pointer-events:none;perspective:1200px}
@@ -73,7 +74,8 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:19px
 .legend-footer{justify-content:space-between;margin-top:8px;padding-top:9px;font-size:8px;border-top:1px solid rgba(255,255,255,.065)}
 .legend-footer span{display:flex;align-items:center;gap:6px}
 .legend-line{width:10px;height:1px;background:#93a2b7}.legend-ring{width:7px;height:7px;border:1px solid #d6deea;border-radius:50%}
-.graph-status{position:absolute;right:20px;bottom:24px;color:#828a97;font-size:9px;letter-spacing:.08em}
+.graph-status{position:absolute;right:20px;bottom:24px;display:flex;align-items:center;color:#828a97;font-size:9px;letter-spacing:.08em}
+.graph-status a{color:inherit;text-decoration:none}.graph-status a:hover{color:#dfe3eb;text-decoration:underline;text-underline-offset:3px}
 .status-live{width:5px;height:5px;margin:0 6px 1px 0;background:#86b89f;vertical-align:middle}
 .status-divider{margin:0 5px;color:#555c67}
 .command-scrim{position:absolute;z-index:8;inset:0;display:grid;align-items:start;justify-items:center;padding:min(20vh,150px) 18px 18px;background:rgba(3,4,6,.62);pointer-events:auto;perspective:1200px}
@@ -182,3 +184,17 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:19px
 @media(max-width:600px){.graph-fallback{padding:100px 12px 14px}.graph-fallback-header{flex-direction:column}.graph-fallback-heading h1{font-size:16px}.fallback-summary{margin:15px auto 12px;gap:6px}.fallback-summary span{padding:7px 8px;font-size:9px}.fallback-degrees{font-size:8px}.fallback-file{font-size:9px}.command-footer{gap:8px}}
 @media(max-width:900px){.node-inspector{top:108px;right:10px;bottom:10px;width:min(360px,calc(100vw - 20px))}}
 @media(max-width:600px){.node-inspector{top:108px;right:8px;bottom:70px;width:min(360px,calc(100vw - 16px));padding:12px}.legend{bottom:70px}.hud-layer.has-selection .legend{display:none}.chapter-tour{left:8px;right:8px;bottom:7px;width:auto;height:auto;min-height:42px;padding:4px;transform:none;justify-content:flex-start}.chapter-tour button{height:30px;min-width:34px;flex:0 0 auto;padding:0 5px;gap:4px;font-size:7px}.chapter-tour button b{max-width:clamp(24px,12vw,64px);overflow:hidden;font-size:8px;text-overflow:ellipsis}.chapter-tour button>span{font-size:7px}}
+
+.intro-splash{position:absolute;z-index:100;inset:0;display:grid;place-items:center;padding:24px;color:#d6dae2;background:#09090b;pointer-events:auto}
+.intro-card{width:min(440px,100%);padding:30px;background:#111318;border:1px solid rgba(255,255,255,.09);border-radius:6px;box-shadow:0 16px 48px rgba(0,0,0,.32)}
+.intro-eyebrow{color:#8e96a4;font-family:var(--mono);font-size:9px;letter-spacing:.12em}
+.intro-title{margin:17px 0 0;color:#f0f2f6;font-size:clamp(32px,8vw,48px);font-weight:600;letter-spacing:-.055em;line-height:1}
+.intro-attribution{margin:13px 0 28px;color:#a3aab6;font-size:12px}
+.intro-progress{height:2px;overflow:hidden;background:#282c34;border-radius:2px}
+.intro-progress-fill{width:100%;height:100%;background:#c2cedd;border-radius:2px;transform-origin:left center;will-change:transform}
+.intro-footer{display:flex;align-items:center;justify-content:space-between;margin-top:18px}
+.intro-status{color:#747c89;font-family:var(--mono);font-size:8px;letter-spacing:.09em}
+.intro-skip{min-height:30px;padding:0 10px;color:#b8bfca;font-size:10px;background:transparent;border:1px solid rgba(255,255,255,.1);border-radius:4px;cursor:pointer}
+.intro-skip:hover{color:#f0f2f6;background:#1a1d24;border-color:rgba(255,255,255,.18)}
+@media(max-width:900px){.graph-status{right:10px;bottom:76px;display:flex;padding:5px 7px;background:#111318;border:1px solid rgba(255,255,255,.08);border-radius:4px}.hud-layer.has-selection .graph-status{display:none}}
+@media(max-width:600px){.graph-status{top:92px;right:8px;bottom:auto;padding:0 4px;font-size:7px;line-height:10px}.hud-layer.has-selection .graph-status{display:flex}}
