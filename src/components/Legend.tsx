@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import type { CodebaseGraphData } from '../engine/types'
 
 interface LegendProps {
@@ -14,8 +13,11 @@ export default function Legend({ data, circularOnly, showOrphans, onToggleCircul
   const orphanCount = data.nodes.filter((node) => node.isOrphan).length
 
   return (
-    <motion.section className="legend hud-panel" aria-label="Graph legend and filters" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-      <div className="legend-title"><span>FOLDERS</span><span className="legend-hint">COLOR MAP</span></div>
+    <aside className="legend" aria-label="Graph filters">
+      <header className="dock-heading">
+        <span>MODULE MAP</span>
+        <span className="mono">{folders.length.toString().padStart(2, '0')}</span>
+      </header>
       <div className="folder-swatches">
         {folders.map(([folder, color]) => (
           <div className="folder-swatch" key={folder} title={folder}>
@@ -26,15 +28,19 @@ export default function Legend({ data, circularOnly, showOrphans, onToggleCircul
       </div>
       <div className="legend-toggles">
         <button type="button" className={`filter-toggle ${circularOnly ? 'active' : ''}`} aria-pressed={circularOnly} onClick={onToggleCircular}>
-          <span className="toggle-check" aria-hidden="true">{circularOnly ? '✓' : ''}</span>
-          <span className="cycle-indicator" aria-hidden="true" />Circular loops only
+          <span className="filter-mark cycle-mark" aria-hidden="true">{circularOnly ? '✓' : ''}</span>
+          <span>Cycles only</span>
         </button>
         <button type="button" className={`filter-toggle ${showOrphans ? 'active' : ''}`} aria-pressed={showOrphans} onClick={onToggleOrphans}>
-          <span className="toggle-check" aria-hidden="true">{showOrphans ? '✓' : ''}</span>
-          Show orphans <span className="orphan-count mono">{orphanCount}</span>
+          <span className="filter-mark" aria-hidden="true">{showOrphans ? '✓' : ''}</span>
+          <span>Orphans</span>
+          <span className="orphan-count mono">{orphanCount}</span>
         </button>
       </div>
-      <div className="legend-footer"><span><i className="legend-line" />IMPORT FLOW</span><span><i className="legend-ring" />SELECTED</span></div>
-    </motion.section>
+      <div className="legend-footer mono">
+        <span><i className="legend-line" aria-hidden="true" />IMPORT</span>
+        <span><i className="legend-ring" aria-hidden="true" />FOCUS</span>
+      </div>
+    </aside>
   )
 }

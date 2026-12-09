@@ -19,7 +19,6 @@ function App() {
   const loadSample = () => {
     session.loadSample()
     graph.selectNode(null)
-    graph.setTourChapter(-1)
   }
 
   const analyzeRepository = () => {
@@ -29,7 +28,6 @@ function App() {
 
   const loadLocalDirectory = (files: FileList) => {
     graph.selectNode(null)
-    graph.setTourChapter(-1)
     return session.loadLocalDirectory(files)
   }
 
@@ -47,7 +45,6 @@ function App() {
           onFlyToReady={graph.registerFlyTo}
           simulateEdit={graph.simulateEdit}
           impactNodeId={graph.selected?.id ?? null}
-          tourStep={graph.tourStep}
         />
         <Hud
           data={session.data}
@@ -75,8 +72,6 @@ function App() {
           onTokenChange={session.setToken}
           onSaveToken={session.saveToken}
           healthGrade={getRepositoryHealthGrade(session.data.nodes)}
-          tourStep={graph.tourStep}
-          onTourStep={graph.setTourChapter}
         />
       </div>
       <IntroSplash show={showIntro} reducedMotion={prefersReducedMotion} onDismiss={dismissIntro} />

@@ -1,4 +1,3 @@
-import { AlertTriangle, RotateCw } from 'lucide-react'
 import type { CodebaseGraphData, GraphNode } from '../engine/types'
 
 interface GraphFallbackProps {
@@ -13,15 +12,13 @@ export default function GraphFallback({ data, message, onSelect, onRetry }: Grap
     <section className="graph-fallback" aria-labelledby="graph-fallback-title">
       <header className="graph-fallback-header">
         <div className="graph-fallback-heading">
-          <AlertTriangle size={18} aria-hidden="true" />
+          <span className="fallback-mark" aria-hidden="true">!</span>
           <div>
             <h1 id="graph-fallback-title">3D view unavailable</h1>
             <p>{message}</p>
           </div>
         </div>
-        <button type="button" className="fallback-retry" onClick={onRetry}>
-          <RotateCw size={14} aria-hidden="true" /> Retry 3D
-        </button>
+        <button type="button" className="fallback-retry" onClick={onRetry}>Retry renderer</button>
       </header>
       <div className="fallback-summary" aria-label="Repository summary">
         <span><strong>{data.nodes.length}</strong> files</span>
@@ -40,7 +37,7 @@ export default function GraphFallback({ data, message, onSelect, onRetry }: Grap
                   <span>{node.id}</span>
                 </span>
                 <span className="fallback-degrees">
-                  {node.inDegree} imports · {node.outDegree} dependents
+                  {node.outDegree} imports · {node.inDegree} dependents
                 </span>
               </button>
             </li>

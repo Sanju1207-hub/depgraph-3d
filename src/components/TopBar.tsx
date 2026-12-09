@@ -1,8 +1,6 @@
-import { motion } from 'framer-motion'
-import { Activity, Command, Crosshair, FolderOpen, GitBranch, LocateFixed, Search } from 'lucide-react'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import TokenPopover from './TokenPopover'
-import type { CodebaseGraphData } from '../engine/types'
+import type { CodebaseGraphData, GraphNode } from '../engine/types'
 
 interface TopBarProps {
   data: CodebaseGraphData
@@ -13,6 +11,8 @@ interface TopBarProps {
   token: string
   reducedMotion: boolean
   tokenOpen: boolean
+  searchQuery: string
+  searchResults: GraphNode[]
   onRepositoryChange: (repository: string) => void
   onAnalyze: () => void
   onLoadSample: () => void
@@ -21,10 +21,9 @@ interface TopBarProps {
   onTokenChange: (token: string) => void
   onTokenSave: () => boolean
   onToggleToken: () => void
-  onSearch: () => void
+  onSearchQueryChange: (query: string) => void
+  onSelectFile: (node: GraphNode) => void
 }
-
-const transition = { duration: 0.38, ease: [0.16, 1, 0.3, 1] as const }
 
 export default function TopBar({
   data,
@@ -35,6 +34,8 @@ export default function TopBar({
   token,
   reducedMotion,
   tokenOpen,
+  searchQuery,
+  searchResults,
   onRepositoryChange,
   onAnalyze,
   onLoadSample,
@@ -43,34 +44,58 @@ export default function TopBar({
   onTokenChange,
   onTokenSave,
   onToggleToken,
-  onSearch,
+  onSearchQueryChange,
+  onSelectFile,
 }: TopBarProps) {
   const directoryRef = useRef<HTMLInputElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [activeResult, setActiveResult] = useState(0)
+  const listId = 'file-search-results'
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const target = event.target
+      const typing = target instanceof HTMLElement
+        && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      const searchShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'
+      if (!searchShortcut && (event.key !== '/' || typing)) return
+      event.preventDefault()
+      searchRef.current?.focus()
+    }
+
+    window.addEventListener('keydown', handleShortcut)
+    return () => window.removeEventListener('keydown', handleShortcut)
+  }, [])
+
+  const activeIndex = Math.min(activeResult, Math.max(searchResults.length - 1, 0))
+
+  const chooseResult = (node: GraphNode) => {
+    onSelectFile(node)
+    searchRef.current?.blur()
+  }
 
   return (
-    <motion.header
-      className="topbar hud-panel"
-      initial={{ opacity: 0, y: -12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={transition}
-    >
-      <div className="brand-lockup">
-        <span className="brand-mark"><Crosshair size={16} aria-hidden="true" /></span>
+    <header className="topbar">
+      <div className="brand-lockup" aria-label="Codebase X-Ray">
+        <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 5.5 12 9l7-4M5 5.5v13l7-3.5 7 3.5v-13M12 9v5.5" />
+          <circle cx="5" cy="5.5" r="1.5" /><circle cx="19" cy="5.5" r="1.5" />
+          <circle cx="12" cy="9" r="1.5" /><circle cx="12" cy="14.5" r="1.5" />
+        </svg>
         <span className="brand-name">X-RAY</span>
-        <span className="brand-separator" />
-        <span className="repo-count mono">{data.nodes.length} FILES</span>
-        <span className="health-grade" title="Repository health grade">
-          <span>HEALTH</span><strong>{healthGrade}</strong>
-        </span>
+        <span className="brand-separator" aria-hidden="true" />
+        <span className="repo-count mono">{data.nodes.length} files</span>
+        <span className="health-grade" title="Repository health grade"><span>GRADE</span><strong>{healthGrade}</strong></span>
       </div>
+
       <form className="repo-form" aria-label="Analyze a GitHub repository" onSubmit={(event) => {
         event.preventDefault()
         onAnalyze()
       }}>
-        <GitBranch size={15} aria-hidden="true" />
+        <span className="field-prefix mono">REPO</span>
         <input
           aria-label="GitHub repository"
-          placeholder="owner/repository"
+          placeholder="owner/repo"
           value={repository}
           onChange={(event) => onRepositoryChange(event.target.value)}
           spellCheck={false}
@@ -81,6 +106,67 @@ export default function TopBar({
           {loading ? 'Loading' : 'Analyze'}
         </button>
       </form>
+
+      <div className="file-search">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.3" /><path d="m10 10 3.5 3.5" /></svg>
+        <input
+          ref={searchRef}
+          role="combobox"
+          aria-label="Find a file"
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-expanded={Boolean(searchQuery.trim())}
+          aria-activedescendant={searchResults[activeIndex] ? `file-option-${activeIndex}` : undefined}
+          autoComplete="off"
+          placeholder="Find file  /"
+          value={searchQuery}
+          onChange={(event) => {
+            onSearchQueryChange(event.target.value)
+            setActiveResult(0)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' && searchResults.length) {
+              event.preventDefault()
+              setActiveResult((index) => Math.min(index + 1, searchResults.length - 1))
+            } else if (event.key === 'ArrowUp' && searchResults.length) {
+              event.preventDefault()
+              setActiveResult((index) => Math.max(index - 1, 0))
+            } else if (event.key === 'Enter' && searchResults[activeIndex]) {
+              event.preventDefault()
+              chooseResult(searchResults[activeIndex])
+            } else if (event.key === 'Escape') {
+              onSearchQueryChange('')
+              searchRef.current?.blur()
+            }
+          }}
+        />
+        {searchQuery && (
+          <button type="button" className="search-clear" aria-label="Clear file search" onClick={() => {
+            onSearchQueryChange('')
+            searchRef.current?.focus()
+          }}>×</button>
+        )}
+        {searchQuery.trim() && (
+          <div className="file-search-results" id={listId} role="listbox" aria-label="Matching files">
+            {searchResults.length ? searchResults.map((node, index) => (
+              <button
+                type="button"
+                id={`file-option-${index}`}
+                role="option"
+                aria-selected={index === activeIndex}
+                className={`file-search-option${index === activeIndex ? ' active' : ''}`}
+                key={node.id}
+                onMouseEnter={() => setActiveResult(index)}
+                onClick={() => chooseResult(node)}
+              >
+                <span className="mono">{node.id}</span>
+                <span className="search-degree mono">{node.inDegree} in · {node.outDegree} out</span>
+              </button>
+            )) : <div className="search-empty">No matching files</div>}
+          </div>
+        )}
+      </div>
+
       <div className="topbar-actions">
         <input
           className="directory-input"
@@ -94,8 +180,8 @@ export default function TopBar({
           }}
           aria-label="Choose local folder"
         />
-        <button type="button" className="button button-quiet local-folder-button" aria-label="Choose local folder" onClick={() => directoryRef.current?.click()}>
-          <FolderOpen size={14} aria-hidden="true" />Local Folder
+        <button type="button" className="button button-quiet local-folder-button" onClick={() => directoryRef.current?.click()}>
+          <span className="control-glyph mono" aria-hidden="true">DIR</span>Folder
         </button>
         <TokenPopover
           token={token}
@@ -104,8 +190,8 @@ export default function TopBar({
           onSave={onTokenSave}
           onToggle={onToggleToken}
         />
-        <button type="button" className="button button-quiet sample-button" aria-label="Load sample repository" onClick={onLoadSample}>
-          <Activity size={15} aria-hidden="true" />Sample Repo
+        <button type="button" className="button button-quiet sample-button" onClick={onLoadSample}>
+          <span className="control-glyph mono" aria-hidden="true">EX</span>Sample
         </button>
         <button
           type="button"
@@ -113,15 +199,12 @@ export default function TopBar({
           aria-label="Toggle automatic camera orbit"
           aria-pressed={autoOrbit}
           disabled={reducedMotion}
-          title={reducedMotion ? 'Auto-Orbit is disabled by the reduced motion preference' : undefined}
+          title={reducedMotion ? 'Auto orbit disabled by reduced motion preference' : undefined}
           onClick={onToggleAutoOrbit}
         >
-          <LocateFixed size={15} aria-hidden="true" />Auto-Orbit<span className="toggle-dot" />
-        </button>
-        <button type="button" className="search-trigger" onClick={onSearch} aria-label="Search files">
-          <Search size={15} aria-hidden="true" /><span>Find file</span><kbd><Command size={11} aria-hidden="true" /> K</kbd>
+          <span className="orbit-glyph" aria-hidden="true" />Orbit
         </button>
       </div>
-    </motion.header>
+    </header>
   )
 }

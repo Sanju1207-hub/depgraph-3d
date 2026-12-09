@@ -40,7 +40,6 @@ export interface CodebaseGraphProps {
   onFlyToReady: (flyTo: (id: string) => void) => void
   simulateEdit: boolean
   impactNodeId: string | null
-  tourStep: number
   onWebGLError: (error: Error) => void
 }
 
@@ -138,7 +137,6 @@ export default function GraphRenderer({
   onFlyToReady,
   simulateEdit,
   impactNodeId,
-  tourStep,
   onWebGLError,
 }: CodebaseGraphProps) {
   const graphRef = useRef<ForceGraphMethods<NodeObject<GraphNode>, LinkObject<GraphNode, GraphLink>> | undefined>(undefined)
@@ -384,8 +382,8 @@ export default function GraphRenderer({
     }
     canvas.addEventListener('webglcontextlost', onContextLost)
     const scene = graph.scene()
-    scene.background = new Color(0x060a0d)
-    scene.fog = new FogExp2(0x050a0e, 0.0022)
+    scene.background = new Color(0x0c110e)
+    scene.fog = new FogExp2(0x0c110e, 0.0022)
     const camera = graph.camera()
     if (camera instanceof PerspectiveCamera) {
       camera.fov = 43
@@ -403,7 +401,7 @@ export default function GraphRenderer({
     const rimLight = new DirectionalLight('#8299B0', 0.42)
     rimLight.position.set(95, 28, -105)
     scene.add(rimLight)
-    const grid = new GridHelper(520, 52, '#34414D', '#1B252E')
+    const grid = new GridHelper(520, 52, '#34443A', '#1B2720')
     grid.position.y = -72
     const gridMaterials = Array.isArray(grid.material) ? grid.material : [grid.material]
     for (const material of gridMaterials) {
@@ -453,34 +451,6 @@ export default function GraphRenderer({
     frostedMaterialCache.clear()
     linkMaterialCache.clear()
   }, [dust, rain, stars])
-
-  useEffect(() => {
-    if (tourStep < 0) return
-    let nodes: GraphNode[] = []
-    let distance = 220
-    if (tourStep === 0) {
-      nodes = data.nodes.filter((node) => node.inDegree === 0 && node.outDegree > 0)
-      distance = 245
-    } else if (tourStep === 1) {
-      nodes = [...data.nodes].sort((a, b) => b.inDegree - a.inDegree).slice(0, 6)
-      distance = 128
-    } else if (tourStep === 2) {
-      nodes = [...data.nodes].sort((a, b) => (b.inDegree + b.outDegree) - (a.inDegree + a.outDegree)).slice(0, 12)
-      distance = 178
-    } else if (tourStep === 3) {
-      nodes = data.nodes.filter((node) => node.isCircular || node.isOrphan)
-      distance = 190
-    } else {
-      distance = 270
-    }
-    if (!nodes.length && tourStep < 4) nodes = data.nodes.slice(0, Math.min(8, data.nodes.length))
-    const target = nodes.length
-      ? nodes.reduce((center, node) => center.add(new Vector3(node.x ?? 0, node.y ?? 0, node.z ?? 0)), new Vector3()).divideScalar(nodes.length)
-      : new Vector3()
-    const cameraPosition = target.clone().add(new Vector3(0, distance * 0.27, distance))
-    const framingTarget = selectedId ? target.clone().add(new Vector3(14, 0, 0)) : target
-    flyToPoint(cameraPosition, framingTarget, 1550)
-  }, [data, flyToPoint, selectedId, tourStep])
 
   useEffect(() => {
     let frame = 0
@@ -599,7 +569,7 @@ export default function GraphRenderer({
       <ForceGraph3D
         ref={graphRef}
         graphData={data}
-        backgroundColor="#060A0D"
+        backgroundColor="#0C110E"
         showNavInfo={false}
         nodeId="id"
         nodeLabel={(node: GraphNode) => `${node.id}\n${node.inDegree} imports · ${node.outDegree} dependents`}
