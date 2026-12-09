@@ -1,16 +1,38 @@
+import { useCallback, useState } from 'react'
 import GraphCanvas from './components/GraphCanvas'
 import Hud from './components/Hud'
+import IntroSplash from './components/IntroSplash'
 import { getRepositoryHealthGrade } from './engine/graphAnalyzer'
 import { useGraphControls } from './hooks/useGraphControls'
 import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion'
 import { useRepositorySession } from './hooks/useRepositorySession'
 import './App.css'
 
+const INTRO_SEEN_KEY = 'xray-intro-seen'
+
+function hasSeenIntro(): boolean {
+  try {
+    return sessionStorage.getItem(INTRO_SEEN_KEY) === '1'
+  } catch (error) {
+    console.warn('Could not read intro state from sessionStorage.', error)
+    return false
+  }
+}
+
 function App() {
+  const [showIntro, setShowIntro] = useState(() => !hasSeenIntro())
   const session = useRepositorySession()
   const graph = useGraphControls()
   const prefersReducedMotion = usePrefersReducedMotion()
   const autoOrbit = graph.autoOrbit && !prefersReducedMotion
+  const dismissIntro = useCallback(() => {
+    try {
+      sessionStorage.setItem(INTRO_SEEN_KEY, '1')
+    } catch (error) {
+      console.warn('Could not save intro state to sessionStorage.', error)
+    }
+    setShowIntro(false)
+  }, [])
   const flyTo = (id: string) => {
     graph.pauseOrbit()
     graph.flyToNode(id)
@@ -48,6 +70,7 @@ function App() {
         />
         <Hud
           data={session.data}
+          introOpen={showIntro}
           selected={graph.selected}
           repository={session.repository}
           loading={session.loading}
@@ -74,6 +97,7 @@ function App() {
           healthGrade={getRepositoryHealthGrade(session.data.nodes)}
         />
       </div>
+      <IntroSplash show={showIntro} reducedMotion={prefersReducedMotion} onDismiss={dismissIntro} />
     </main>
   )
 }

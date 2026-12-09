@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import Legend from './Legend'
 import NodeInspector from './NodeInspector'
@@ -7,6 +7,7 @@ import type { CodebaseGraphData, GraphNode } from '../engine/types'
 
 interface HudProps {
   data: CodebaseGraphData
+  introOpen: boolean
   selected: GraphNode | null
   repository: string
   loading: boolean
@@ -35,6 +36,7 @@ interface HudProps {
 
 export default function Hud({
   data,
+  introOpen,
   selected,
   repository,
   loading,
@@ -63,6 +65,7 @@ export default function Hud({
   const [tokenOpen, setTokenOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [pointerOnNode, setPointerOnNode] = useState(false)
+  const introWasOpen = useRef(introOpen)
   const matches = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     if (!query) return []
@@ -74,6 +77,16 @@ export default function Hud({
     onFlyTo(node.id)
     setSearchQuery('')
   }, [onFlyTo, onSelect])
+
+  useEffect(() => {
+    const justClosed = introWasOpen.current && !introOpen
+    introWasOpen.current = introOpen
+    if (!justClosed) return
+    const timer = window.setTimeout(() => {
+      document.querySelector<HTMLInputElement>('.repo-form input')?.focus()
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [introOpen])
 
   useEffect(() => {
     const pointerQuery = window.matchMedia('(pointer: fine)')

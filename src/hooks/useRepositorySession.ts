@@ -70,7 +70,7 @@ export function useRepositorySession() {
       }
     } catch (reason) {
       if (operation === operationRef.current) {
-        setError(reason instanceof Error ? reason.message : 'Could not read the selected folder.')
+        setError(reason instanceof Error ? reason.message : "Couldn't read selected folder.")
       }
     } finally {
       if (operation === operationRef.current) setLoading(false)
@@ -93,7 +93,7 @@ export function useRepositorySession() {
       else sessionStorage.removeItem(TOKEN_STORAGE_KEY)
       return true
     } catch {
-      setError('Could not save the token in this browser session.')
+      setError("Couldn't save token in this session.")
       return false
     }
   }, [token])

@@ -24,6 +24,7 @@ const SOURCE_FILE = /\.(?:ts|tsx|js|jsx)$/i
 const IGNORED_PATH = /(^|\/)(?:node_modules|dist|build|\.git)(\/|$)/i
 const MAX_FILES = 200
 const BATCH_SIZE = 15
+const INVALID_REPOSITORY_MESSAGE = 'Use owner/repo or a full github.com URL.'
 
 async function githubJson<T>(url: string, signal?: AbortSignal, token?: string): Promise<T> {
   const response = await fetch(url, {
@@ -35,10 +36,7 @@ async function githubJson<T>(url: string, signal?: AbortSignal, token?: string):
   })
   if (!response.ok) {
     if (response.status === 403 || response.status === 429) {
-      const reset = response.headers.get('x-ratelimit-reset')
-      const resetTime = reset ? Number(reset) : NaN
-      const retryAt = Number.isFinite(resetTime) ? new Date(resetTime * 1000).toLocaleTimeString() : null
-      throw new Error(`GitHub rate limit or access restriction (${response.status}).${retryAt ? ` Try again after ${retryAt}.` : ' Try again later or check your token.'}`)
+      throw new Error('GitHub rate limit hit. Add a token or retry shortly.')
     }
     let message = response.statusText
     try {
@@ -58,14 +56,15 @@ function parseRepositoryName(input: string): [string, string] {
   if (/^https?:\/\//i.test(value)) {
     try {
       const url = new URL(value)
-      if (url.hostname.toLowerCase() !== 'github.com') throw new Error()
-      path = url.pathname.replace(/^\/|\/$/g, '')
+      path = url.hostname.toLowerCase() === 'github.com'
+        ? url.pathname.replace(/^\/|\/$/g, '')
+        : ''
     } catch {
-      throw new Error('Enter a GitHub repository as owner/repo or a github.com repository URL.')
+      path = ''
     }
   }
   const match = path.replace(/\.git$/i, '').match(/^([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)$/)
-  if (!match) throw new Error('Enter a GitHub repository as owner/repo or a github.com repository URL.')
+  if (!match) throw new Error(INVALID_REPOSITORY_MESSAGE)
   return [match[1], match[2]]
 }
 
@@ -79,13 +78,13 @@ export async function fetchGitHubRepository(repository: string, signal?: AbortSi
     token,
   )
   if (tree.truncated) {
-    throw new Error('GitHub truncated this repository tree; select a smaller repository to analyze it completely.')
+    throw new Error("Repo tree is too large for GitHub's API; try a smaller repo.")
   }
 
   const entries = tree.tree
     .filter((entry) => entry.type === 'blob' && SOURCE_FILE.test(entry.path) && !IGNORED_PATH.test(entry.path))
     .slice(0, MAX_FILES)
-  if (!entries.length) throw new Error('No supported source files were found in that repository.')
+  if (!entries.length) throw new Error('No JS/TS files found in this repo.')
 
   const files: SourceFile[] = []
   for (let start = 0; start < entries.length; start += BATCH_SIZE) {
@@ -98,16 +97,16 @@ export async function fetchGitHubRepository(repository: string, signal?: AbortSi
       })
       if (response.ok) return response.text()
       if (!token && (response.status === 403 || response.status === 429)) {
-        throw new Error(`GitHub rate limit or access restriction (${response.status}) while fetching ${entry.path}. Try again later or use an optional GitHub token.`)
+        throw new Error('GitHub rate limit hit. Add a token or retry shortly.')
       }
-      if (!token) throw new Error(`Could not fetch ${entry.path} (${response.status}).`)
+      if (!token) throw new Error(`GitHub fetch failed (${response.status}): ${entry.path}.`)
       const path = entry.path.split('/').map(encodeURIComponent).join('/')
       const privateContent = await githubJson<GitHubFileContent>(
         `${apiRoot}/contents/${path}?ref=${encodeURIComponent(details.default_branch)}`,
         signal,
         token,
       )
-      if (privateContent.encoding !== 'base64') throw new Error(`GitHub returned an unsupported encoding for ${entry.path}.`)
+      if (privateContent.encoding !== 'base64') throw new Error(`Unsupported GitHub encoding: ${entry.path}.`)
       const binary = atob(privateContent.content.replace(/\s/g, ''))
       const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
       return new TextDecoder().decode(bytes)

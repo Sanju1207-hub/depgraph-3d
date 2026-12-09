@@ -7,7 +7,7 @@ const IGNORED_PATH = /(^|\/)(?:node_modules|dist|build|\.git)(\/|$)/i
 export async function fetchLocalDirectory(files: FileList | File[]): Promise<CodebaseGraphData> {
   const entries = Array.from(files)
     .filter((file) => SOURCE_FILE.test(file.name) && !IGNORED_PATH.test(file.webkitRelativePath || file.name))
-  if (!entries.length) throw new Error('No TypeScript or JavaScript files were found in that folder.')
+  if (!entries.length) throw new Error('No .js, .jsx, .ts, or .tsx files found in that folder.')
 
   const sources: SourceFile[] = await Promise.all(entries.map(async (file) => {
     const content = await file.text()

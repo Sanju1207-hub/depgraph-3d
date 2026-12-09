@@ -1,6 +1,6 @@
 # Codebase X-Ray 3D
 
-Client-side dependency explorer for TypeScript and JavaScript repositories. It opens directly into a 35-file sample graph with one circular dependency and two orphan files. The graph remains full-screen while compact controls and the inspector float above it.
+Client-side dependency explorer for TypeScript and JavaScript repositories. A short intro overlays the live 35-file sample graph; skip it with the button, Enter, or Escape. It appears once per tab session. The graph stays full-screen while compact controls and the inspector float above it.
 
 ## Run locally
 

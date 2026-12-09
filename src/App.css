@@ -1393,15 +1393,18 @@
   place-items: center;
   padding: 24px;
   color: var(--text);
-  background: var(--workspace);
-  pointer-events: auto;
+  background: rgba(10, 11, 14, 0.62);
+  pointer-events: none;
 }
 
 .intro-card {
-  width: min(440px, 100%);
-  padding: 28px;
-  background: var(--panel);
+  width: min(480px, 100%);
+  padding: clamp(22px, 4vw, 34px);
+  background: rgba(17, 18, 22, 0.96);
   border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.34);
+  pointer-events: auto;
 }
 
 .intro-eyebrow {
@@ -1409,24 +1412,26 @@
 }
 
 .intro-title {
-  margin: 16px 0 0;
+  max-width: 16ch;
+  margin: 17px 0 0;
   color: var(--text);
-  font-size: clamp(32px, 8vw, 46px);
-  font-weight: 600;
-  letter-spacing: -0.055em;
-  line-height: 1;
+  font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  font-size: clamp(24px, 5vw, 30px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.18;
 }
 
 .intro-attribution {
-  margin: 12px 0 26px;
+  margin: 12px 0 24px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .intro-progress {
   height: 2px;
   overflow: hidden;
-  background: #2a3730;
+  background: rgba(245, 158, 11, 0.16);
 }
 
 .intro-progress-fill {
@@ -1451,10 +1456,11 @@
 .intro-skip {
   min-height: 28px;
   padding: 0 8px;
-  color: #b6c0b9;
+  color: var(--text);
   font-size: 9px;
   background: transparent;
   border: 1px solid var(--line);
+  border-radius: 3px;
 }
 
 .intro-skip:hover {

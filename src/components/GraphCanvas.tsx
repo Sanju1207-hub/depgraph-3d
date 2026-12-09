@@ -36,7 +36,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
 
   const fallbackMessage = capability === 'checking'
     ? 'Checking browser WebGL support…'
-    : runtimeError ?? 'This browser or device could not create a WebGL context. Enable hardware acceleration or use the 2D file list below.'
+    : runtimeError ?? 'WebGL unavailable. Enable hardware acceleration or use the file list below.'
 
   if (capability !== 'ready' || runtimeError) {
     return <GraphFallback data={props.data} message={fallbackMessage} onSelect={props.onSelect} onRetry={retry} />
