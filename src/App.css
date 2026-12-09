@@ -152,3 +152,28 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:19px
 @media(max-width:900px){.node-inspector{top:74px;right:10px;bottom:10px;width:min(360px,calc(100vw - 20px))}}
 @media(max-width:600px){.node-inspector{top:65px}}
 @media(prefers-reduced-motion:reduce){.film-grain,.ambient-glow,.trailing-cursor{display:none}.button-primary::before,.simulate-button::before{transition:none}.inspector-tabs button::after{transition:none}}
+.health-grade{height:22px;padding-left:9px;display:flex;align-items:center;gap:6px;border-left:1px solid rgba(236,234,228,.12);font-family:var(--mono)}
+.health-grade span{color:#758087;font-size:7px;letter-spacing:.08em}.health-grade strong{color:#e8c98c;font-size:11px;font-weight:500}
+.directory-input{display:none}
+.local-folder-button{gap:5px!important;padding-inline:7px!important;font-size:9px!important}
+.token-control{position:relative}
+.token-trigger{color:#8f9aa0}
+.token-trigger.active,.token-trigger:hover{color:#e8c98c;background:rgba(232,148,58,.08)}
+.token-popover{position:absolute;z-index:20;right:0;top:36px;width:250px;padding:12px;background:rgba(8,12,15,.96)!important}
+.token-popover label{display:block;color:#8f9aa0;font-family:var(--mono);font-size:8px;letter-spacing:.08em}
+.token-popover input{width:100%;height:30px;margin:9px 0;padding:0 8px;color:#eceae4!important;font-family:var(--mono)!important;font-size:10px!important;background:#060a0d;border:1px solid rgba(236,234,228,.12);border-radius:3px}
+.token-popover>div{display:flex;align-items:center;justify-content:space-between;gap:6px;color:#758087;font-size:8px}
+.token-popover>div button{height:24px;padding:0 9px;color:#111;background:#eceae4;border:0;border-radius:3px;font-size:9px;cursor:pointer}
+.chapter-tour{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);height:48px;padding:0 8px;display:flex;align-items:center;gap:3px;white-space:nowrap;backdrop-filter:blur(16px)}
+.chapter-label{padding:0 9px;color:#69747a;font-family:var(--mono);font-size:7px;letter-spacing:.1em;border-right:1px solid rgba(236,234,228,.12)}
+.chapter-tour button{position:relative;height:32px;padding:0 9px;display:flex;align-items:center;gap:7px;color:#828d92;font-size:9px;background:transparent;border:0;border-radius:3px;cursor:pointer;transition:color 220ms var(--ease-out),background 220ms var(--ease-out)}
+.chapter-tour button>span{color:#626c72;font-family:var(--mono);font-size:8px}.chapter-tour button b{font-family:Georgia,"Times New Roman",serif;font-size:10px;font-weight:400}
+.chapter-tour button:hover{color:#d8d8d1;background:rgba(236,234,228,.035)}.chapter-tour button.active{color:#eceae4;background:rgba(236,234,228,.06)}.chapter-tour button.active>span{color:#e8b76f}
+.inspector-file strong{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:.01em}
+.instability-card{margin-top:10px;padding:9px 10px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;background:rgba(236,234,228,.022);border:1px solid rgba(236,234,228,.075);border-radius:4px}
+.instability-card>span:first-child{color:#7f8992;font-size:9px}.instability-card strong{grid-column:2;grid-row:1/3;color:#eceae4;font-size:13px;font-weight:500}.role-badge{color:#a7b3b0;font-size:8px}
+.risk-report-button{width:100%;height:32px;margin:0 0 11px;display:flex;align-items:center;justify-content:center;gap:7px;color:#c5c8c3;font-size:9px;background:rgba(236,234,228,.035);border:1px solid rgba(236,234,228,.1);border-radius:3px;cursor:pointer;transition:background 200ms var(--ease-out),color 200ms var(--ease-out)}
+.risk-report-button:hover{color:#eceae4;background:rgba(236,234,228,.08)}
+@media(max-width:1050px){.health-grade{display:none}.chapter-label{display:none}.chapter-tour{max-width:calc(100vw - 20px);overflow-x:auto}.chapter-tour button{padding-inline:7px}}
+@media(max-width:800px){.topbar-actions>.local-folder-button{width:30px;padding:0!important;overflow:hidden;font-size:0!important}.topbar-actions>.local-folder-button svg{flex:0 0 auto}.topbar-actions>.button-quiet:not(.orbit-button){display:none}.chapter-tour{bottom:8px}.legend{bottom:66px}}
+@media(max-width:600px){.chapter-tour{left:10px;right:10px;bottom:7px;width:auto;height:42px;padding:0 4px;transform:none;justify-content:space-around}.chapter-tour button{height:30px;padding:0 5px;gap:4px;font-size:7px}.chapter-tour button b{max-width:46px;overflow:hidden;font-size:8px;text-overflow:ellipsis}.chapter-tour button>span{font-size:7px}.legend{bottom:58px}.node-inspector{bottom:58px}.topbar-actions>.local-folder-button{height:28px}.token-popover{right:-55px}}

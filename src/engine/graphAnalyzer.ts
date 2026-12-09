@@ -78,12 +78,11 @@ export function getTieredImpact(nodeId: string, links: GraphLink[], nodeCount: n
       }
     }
   }
-  visited.delete(nodeId)
   return {
     tier1,
     tier2,
     safeCount: Math.max(0, nodeCount - visited.size),
-    totalDependents: visited.size,
+    totalDependents: visited.size - 1,
   }
 }
 
@@ -91,4 +90,20 @@ export function getRiskLevel(dependentCount: number, isCircular: boolean): RiskL
   if (isCircular || dependentCount >= 7) return 'Critical'
   if (dependentCount >= 3) return 'Medium'
   return 'Low'
+}
+
+export function getRepositoryHealthGrade(nodes: GraphNode[]): string {
+  if (!nodes.length) return '—'
+  const circular = nodes.filter((node) => node.isCircular).length
+  const critical = nodes.filter((node) => node.risk === 'Critical').length
+  const orphans = nodes.filter((node) => node.isOrphan).length
+  const score = Math.max(0, 100
+    - (circular / nodes.length) * 30
+    - (critical / nodes.length) * 45
+    - (orphans / nodes.length) * 20)
+  if (score >= 90) return 'A'
+  if (score >= 80) return 'B'
+  if (score >= 70) return 'C'
+  if (score >= 60) return 'D'
+  return 'F'
 }

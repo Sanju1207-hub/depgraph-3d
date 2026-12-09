@@ -41,23 +41,39 @@ export function extractExports(code: string): ExportItem[] {
 }
 
 export function resolveRelativeImport(importer: string, specifier: string, available: Set<string>): string | undefined {
-  if (!specifier.startsWith('.')) return undefined
-  const parts = importer.split('/')
-  parts.pop()
-  for (const part of specifier.split('/')) {
-    if (part === '.' || part === '') continue
-    if (part === '..') parts.pop()
-    else parts.push(part)
+  const isAlias = specifier.startsWith('@/') || specifier === '@'
+  if (!specifier.startsWith('.') && !isAlias) return undefined
+  let bases: string[]
+  if (isAlias) {
+    const aliasPath = specifier.slice(2)
+    bases = [`src/${aliasPath}`, aliasPath]
+  } else {
+    const parts = importer.split('/')
+    parts.pop()
+    for (const part of specifier.split('/')) {
+      if (part === '.' || part === '') continue
+      if (part === '..') parts.pop()
+      else parts.push(part)
+    }
+    bases = [parts.join('/')]
   }
-  const base = parts.join('/')
-  return EXTENSIONS.map((extension) => `${base}${extension}`).find((candidate) => available.has(candidate))
+  for (const candidateBase of bases) {
+    const hasJsExtension = /\.(?:js|jsx)$/i.test(candidateBase)
+    const extensionless = candidateBase.replace(/\.(?:js|jsx)$/i, '')
+    const extensions = hasJsExtension
+      ? ['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js', '/index.jsx']
+      : EXTENSIONS
+    const result = extensions.map((extension) => `${extensionless}${extension}`).find((candidate) => available.has(candidate))
+    if (result) return result
+  }
+  return undefined
 }
 
 export function extractImportMetadata(code: string, importer: string, available: Set<string>): ImportLineMetadata[] {
   const metadata: ImportLineMetadata[] = []
   code.split(/\r?\n/).forEach((rawLine, index) => {
-    const match = rawLine.match(/\b(?:import|export)\b[\s\S]*?\bfrom\s+['"]([^'"]+)['"]|(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/)
-    const specifier = match?.[1] ?? match?.[2]
+    const match = rawLine.match(/\b(?:import|export)\b[\s\S]*?\bfrom\s+['"]([^'"]+)['"]|^\s*import\s+['"]([^'"]+)['"]|(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/)
+    const specifier = match?.[1] ?? match?.[2] ?? match?.[3]
     if (!specifier) return
     const targetNodeId = resolveRelativeImport(importer, specifier, available)
     if (targetNodeId) metadata.push({ lineNumber: index + 1, rawLine, targetNodeId })
@@ -89,6 +105,8 @@ export function resolveAndAnalyze(files: SourceFile[]): { nodes: GraphNode[]; li
     isOrphan: false,
     isCircular: false,
     risk: 'Low',
+    instability: 0,
+    role: 'Balanced Module',
     color: folderColor(file.folder),
     x: Math.cos(index * 2.4) * 5,
     y: Math.sin(index * 1.7) * 5,
@@ -110,7 +128,29 @@ export function resolveAndAnalyze(files: SourceFile[]): { nodes: GraphNode[]; li
   for (const node of nodes) {
     node.isOrphan = node.inDegree === 0 && node.outDegree === 0
     node.isCircular = circularLinks.has(node.id)
-    node.risk = node.isCircular || node.inDegree >= 7 ? 'Critical' : node.inDegree >= 3 ? 'Medium' : 'Low'
+    const degree = node.inDegree + node.outDegree
+    node.instability = degree ? node.outDegree / degree : 0
+    node.role = node.instability <= 0.3 ? 'Core Foundation' : node.instability >= 0.7 ? 'Leaf / UI Module' : 'Balanced Module'
+  }
+  const reverse = new Map<string, string[]>()
+  for (const link of links) {
+    const source = typeof link.source === 'string' ? link.source : link.source.id
+    const target = typeof link.target === 'string' ? link.target : link.target.id
+    reverse.set(target, [...(reverse.get(target) ?? []), source])
+  }
+  for (const node of nodes) {
+    const visited = new Set([node.id])
+    const queue = [node.id]
+    while (queue.length) {
+      for (const dependent of reverse.get(queue.shift()!) ?? []) {
+        if (!visited.has(dependent)) {
+          visited.add(dependent)
+          queue.push(dependent)
+        }
+      }
+    }
+    const dependentCount = visited.size - 1
+    node.risk = node.isCircular || dependentCount >= 7 ? 'Critical' : dependentCount >= 3 ? 'Medium' : 'Low'
   }
   return { nodes, links }
 }

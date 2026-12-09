@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import CodebaseGraph from './components/CodebaseGraph'
 import Hud from './components/Hud'
 import { fetchGitHubRepository } from './engine/githubFetcher'
+import { fetchLocalDirectory } from './engine/localFetcher'
+import { getRepositoryHealthGrade } from './engine/graphAnalyzer'
 import { SAMPLE_REPOSITORY } from './engine/sampleData'
 import type { GraphNode } from './engine/types'
 import './App.css'
@@ -16,6 +18,14 @@ function App() {
   const [circularOnly, setCircularOnly] = useState(false)
   const [showOrphans, setShowOrphans] = useState(true)
   const [simulateEdit, setSimulateEdit] = useState(false)
+  const [tourStep, setTourStep] = useState(-1)
+  const [token, setToken] = useState(() => {
+    try {
+      return sessionStorage.getItem('codebase-xray-github-token') ?? ''
+    } catch {
+      return ''
+    }
+  })
   const [flyToNode, setFlyToNode] = useState<(id: string) => void>(() => () => {})
   const requestRef = useRef<AbortController | null>(null)
   const cursorRef = useRef<HTMLDivElement | null>(null)
@@ -57,7 +67,7 @@ function App() {
     setSelected(null)
     setSimulateEdit(false)
     try {
-      const graph = await fetchGitHubRepository(repository, controller.signal)
+      const graph = await fetchGitHubRepository(repository, controller.signal, token)
       setData(graph)
     } catch (reason) {
       if (reason instanceof Error && reason.name !== 'AbortError') {
@@ -69,7 +79,26 @@ function App() {
         setLoading(false)
       }
     }
-  }, [repository])
+  }, [repository, token])
+
+  const loadLocalDirectory = useCallback(async (files: FileList) => {
+    requestRef.current?.abort()
+    requestRef.current = null
+    setLoading(true)
+    setError(null)
+    setSelected(null)
+    setSimulateEdit(false)
+    try {
+      setData(await fetchLocalDirectory(files))
+      const folderName = files[0]?.webkitRelativePath.split('/')[0] || 'Local folder'
+      setRepository(`Local · ${folderName}`)
+      setTourStep(-1)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not read the selected folder.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   const loadSample = useCallback(() => {
     requestRef.current?.abort()
@@ -80,6 +109,7 @@ function App() {
     setSelected(null)
     setSimulateEdit(false)
     setData(SAMPLE_REPOSITORY)
+    setTourStep(-1)
   }, [])
 
   const registerFlyTo = useCallback((flyTo: (id: string) => void) => setFlyToNode(() => flyTo), [])
@@ -106,6 +136,7 @@ function App() {
         onFlyToReady={registerFlyTo}
         simulateEdit={simulateEdit}
         impactNodeId={selected?.id ?? null}
+        tourStep={tourStep}
       />
       <Hud
         data={data}
@@ -127,6 +158,20 @@ function App() {
         onDismissError={() => setError(null)}
         simulateEdit={simulateEdit}
         onToggleSimulate={() => setSimulateEdit((value) => !value)}
+        onLoadLocal={loadLocalDirectory}
+        token={token}
+        onTokenChange={setToken}
+        onSaveToken={() => {
+          try {
+            if (token) sessionStorage.setItem('codebase-xray-github-token', token)
+            else sessionStorage.removeItem('codebase-xray-github-token')
+          } catch {
+            setError('Could not save the token in this browser session.')
+          }
+        }}
+        healthGrade={getRepositoryHealthGrade(data.nodes)}
+        tourStep={tourStep}
+        onTourStep={(step) => { setAutoOrbit(false); setTourStep(step) }}
       />
       <div className="canvas-vignette" aria-hidden="true" />
     </main>

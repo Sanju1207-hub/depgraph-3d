@@ -6,7 +6,9 @@ import {
   Command,
   Crosshair,
   FileCode2,
+  FolderOpen,
   GitBranch,
+  KeyRound,
   LocateFixed,
   Search,
   X,
@@ -36,6 +38,13 @@ interface HudProps {
   onDismissError: () => void
   simulateEdit: boolean
   onToggleSimulate: () => void
+  onLoadLocal: (files: FileList) => void
+  token: string
+  onTokenChange: (token: string) => void
+  onSaveToken: () => void
+  healthGrade: string
+  tourStep: number
+  onTourStep: (step: number) => void
 }
 
 const panelTransition = { duration: 0.46, ease: [0.16, 1, 0.3, 1] as const }
@@ -45,11 +54,17 @@ export default function Hud(props: HudProps) {
     data, selected, repository, loading, error, autoOrbit, circularOnly, showOrphans,
     onRepositoryChange, onAnalyze, onLoadSample, onToggleAutoOrbit, onToggleCircular,
     onToggleOrphans, onSelect, onFlyTo, onDismissError, simulateEdit, onToggleSimulate,
+    onLoadLocal, token, onTokenChange, onSaveToken, healthGrade, tourStep, onTourStep,
   } = props
   const [commandOpen, setCommandOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeRow, setActiveRow] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const directoryRef = useRef<HTMLInputElement>(null)
+  const [tokenOpen, setTokenOpen] = useState(false)
+  const [tokenSaved, setTokenSaved] = useState(false)
+  const chapters = ['The Entry Gate', 'The Core Sanctuaries', 'The Sacred Flows', 'Shadow Loops & Orphans', 'Free Exploration']
+  const chapterNumerals = ['I', 'II', 'III', 'IV', 'V']
 
   const filteredNodes = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -100,6 +115,7 @@ export default function Hud(props: HudProps) {
             <span className="brand-name">X-RAY</span>
             <span className="brand-separator" />
             <span className="repo-count mono">{data.nodes.length} FILES</span>
+            <span className="health-grade" title="Repository health grade"><span>HEALTH</span><strong>{healthGrade}</strong></span>
           </div>
           <form className="repo-form" onSubmit={(event) => { event.preventDefault(); onAnalyze() }}>
             <GitBranch size={15} />
@@ -114,6 +130,21 @@ export default function Hud(props: HudProps) {
             <button type="submit" className="button button-primary" disabled={loading}>{loading ? 'Loading' : 'Analyze'}</button>
           </form>
           <div className="topbar-actions">
+            <input ref={directoryRef} className="directory-input" type="file" multiple webkitdirectory="" onChange={(event) => {
+              if (event.currentTarget.files?.length) onLoadLocal(event.currentTarget.files)
+              event.currentTarget.value = ''
+            }} aria-label="Choose local folder" />
+            <button type="button" className="button button-quiet local-folder-button" onClick={() => directoryRef.current?.click()}><FolderOpen size={14} />Local Folder</button>
+            <div className="token-control">
+              <button type="button" className={`icon-button token-trigger ${tokenOpen ? 'active' : ''}`} aria-label="GitHub token settings" title="GitHub token" onClick={() => setTokenOpen((open) => !open)}><KeyRound size={15} /></button>
+              <AnimatePresence>
+                {tokenOpen && <motion.div className="token-popover hud-panel" initial={{ opacity: 0, y: -5, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2, ease: panelTransition.ease }}>
+                  <label htmlFor="github-token">OPTIONAL GITHUB TOKEN</label>
+                  <input id="github-token" type="password" autoComplete="off" placeholder="ghp_…" value={token} onChange={(event) => { onTokenChange(event.target.value); setTokenSaved(false) }} />
+                  <div><span>Stored for this browser session only.</span><button type="button" onClick={() => { onSaveToken(); setTokenSaved(true) }}>{tokenSaved ? 'Saved' : 'Save'}</button></div>
+                </motion.div>}
+              </AnimatePresence>
+            </div>
             <button type="button" className="button button-quiet" onClick={onLoadSample}><Activity size={15} />Sample Repo</button>
             <button type="button" className={`button button-quiet orbit-button ${autoOrbit ? 'is-on' : ''}`} onClick={onToggleAutoOrbit}>
               <LocateFixed size={15} />Auto-Orbit<span className="toggle-dot" />
@@ -162,6 +193,15 @@ export default function Hud(props: HudProps) {
       </motion.div>
 
       <div className="graph-status mono"><span className="status-live" />INTERACTIVE GRAPH <span className="status-divider">/</span> {data.links.length} LINKS</div>
+
+      <nav className="chapter-tour hud-panel" aria-label="Guided 3D camera tour" onWheel={(event) => {
+        event.preventDefault()
+        const current = tourStep < 0 ? 0 : tourStep
+        onTourStep(Math.max(0, Math.min(4, current + (event.deltaY > 0 ? 1 : -1))))
+      }}>
+        <span className="chapter-label">FIELD NOTES</span>
+        {chapters.map((chapter, index) => <button type="button" key={chapter} className={tourStep === index ? 'active' : ''} title={chapter} onClick={() => onTourStep(index)}><span>{chapterNumerals[index]}</span><b>{chapter}</b></button>)}
+      </nav>
 
       <AnimatePresence>
         {commandOpen && (

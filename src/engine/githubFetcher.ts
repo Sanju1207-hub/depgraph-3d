@@ -11,15 +11,23 @@ interface GitRepository {
   default_branch: string
 }
 
+interface GitHubFileContent {
+  content: string
+  encoding: string
+}
+
 const SOURCE_FILE = /\.(?:ts|tsx|js|jsx)$/i
-const IGNORED_PATH = /(^|\/)(?:node_modules|dist)(\/|$)/
+const IGNORED_PATH = /(^|\/)(?:node_modules|dist|build|\.git)(\/|$)/i
 const MAX_FILES = 200
 const BATCH_SIZE = 15
 
-async function githubJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+async function githubJson<T>(url: string, signal?: AbortSignal, token?: string): Promise<T> {
   const response = await fetch(url, {
     signal,
-    headers: { Accept: 'application/vnd.github+json' },
+    headers: {
+      Accept: 'application/vnd.github+json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   })
   if (!response.ok) {
     throw new Error(`GitHub request failed (${response.status}): ${url}`)
@@ -27,16 +35,17 @@ async function githubJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return response.json() as Promise<T>
 }
 
-export async function fetchGitHubRepository(repository: string, signal?: AbortSignal): Promise<CodebaseGraphData> {
+export async function fetchGitHubRepository(repository: string, signal?: AbortSignal, token?: string): Promise<CodebaseGraphData> {
   const match = repository.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').match(/^([^/]+)\/([^/]+)$/)
   if (!match) throw new Error('Enter a GitHub repository as owner/repo.')
 
   const [, owner, repo] = match
   const apiRoot = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
-  const details = await githubJson<GitRepository>(apiRoot, signal)
+  const details = await githubJson<GitRepository>(apiRoot, signal, token)
   const tree = await githubJson<{ tree: GitTreeEntry[]; truncated?: boolean }>(
     `${apiRoot}/git/trees/${encodeURIComponent(details.default_branch)}?recursive=1`,
     signal,
+    token,
   )
   if (tree.truncated) {
     throw new Error('GitHub truncated this repository tree; select a smaller repository to analyze it completely.')
@@ -52,9 +61,22 @@ export async function fetchGitHubRepository(repository: string, signal?: AbortSi
     const batch = entries.slice(start, start + BATCH_SIZE)
     const contents = await Promise.all(batch.map(async (entry) => {
       const branchPath = details.default_branch.split('/').map(encodeURIComponent).join('/')
-      const response = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${branchPath}/${entry.path.split('/').map(encodeURIComponent).join('/')}`, { signal })
-      if (!response.ok) throw new Error(`Could not fetch ${entry.path} (${response.status}).`)
-      return response.text()
+      const response = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${branchPath}/${entry.path.split('/').map(encodeURIComponent).join('/')}`, {
+        signal,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      })
+      if (response.ok) return response.text()
+      if (!token) throw new Error(`Could not fetch ${entry.path} (${response.status}).`)
+      const path = entry.path.split('/').map(encodeURIComponent).join('/')
+      const privateContent = await githubJson<GitHubFileContent>(
+        `${apiRoot}/contents/${path}?ref=${encodeURIComponent(details.default_branch)}`,
+        signal,
+        token,
+      )
+      if (privateContent.encoding !== 'base64') throw new Error(`GitHub returned an unsupported encoding for ${entry.path}.`)
+      const binary = atob(privateContent.content.replace(/\s/g, ''))
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
+      return new TextDecoder().decode(bytes)
     }))
     batch.forEach((entry, index) => {
       const content = contents[index]

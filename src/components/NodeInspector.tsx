@@ -58,6 +58,8 @@ export default function NodeInspector({
   const [tab, setTab] = useState<InspectorTab>('overview')
   const [history, setHistory] = useState<GraphNode[]>([])
   const [copied, setCopied] = useState(false)
+  const [copyError, setCopyError] = useState(false)
+  const [reportState, setReportState] = useState<'idle' | 'copied' | 'error'>('idle')
   const [checkState, setCheckState] = useState<{ nodeId: string; ids: Set<string> }>({ nodeId: selected.id, ids: new Set() })
   const checked = checkState.nodeId === selected.id ? checkState.ids : new Set<string>()
   const directImports = useMemo(() => getImports(selected.id, data.links).map((id) => nodeById(data, id)).filter((node): node is GraphNode => Boolean(node)), [data, selected.id])
@@ -87,9 +89,39 @@ export default function NodeInspector({
   }
 
   const copyCode = async () => {
-    await navigator.clipboard.writeText(selected.content || '')
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1400)
+    try {
+      await navigator.clipboard.writeText(selected.content || '')
+      setCopied(true)
+      setCopyError(false)
+      window.setTimeout(() => setCopied(false), 1400)
+    } catch {
+      setCopied(false)
+      setCopyError(true)
+    }
+  }
+
+  const copyRiskReport = async () => {
+    const lines = [
+      `## PR Risk Report: \`${selected.id}\``,
+      '',
+      `- **Risk:** ${selected.risk}`,
+      `- **Instability Index:** ${selected.instability.toFixed(2)}`,
+      `- **Module Role:** ${selected.role}`,
+      `- **Circular Dependency:** ${selected.isCircular ? 'Yes' : 'No'}`,
+      `- **Tier 1 direct dependents:** ${impact.tier1.length}`,
+      `- **Tier 2 indirect dependents:** ${impact.tier2.length}`,
+      '',
+      '### Testing checklist',
+      ...impact.tier1.map((id) => `- [ ] Direct: \`${id}\``),
+      ...impact.tier2.map((id) => `- [ ] Regression: \`${id}\``),
+    ]
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'))
+      setReportState('copied')
+      window.setTimeout(() => setReportState('idle'), 1600)
+    } catch {
+      setReportState('error')
+    }
   }
 
   const toggleCheck = (id: string) => {
@@ -170,6 +202,11 @@ export default function NodeInspector({
                 <div><span>Out-Degree</span><strong className="mono">{selected.outDegree}</strong></div>
                 <div><span>Risk</span><strong className={`risk-badge risk-${selected.risk.toLowerCase()}`}>{selected.risk}</strong></div>
               </div>
+              <div className="instability-card">
+                <span>Engineering Coupling</span>
+                <strong className="mono">{selected.instability.toFixed(2)}</strong>
+                <span className="role-badge">{selected.role}</span>
+              </div>
               <section className="inspector-section export-section">
                 <div className="section-title"><FileCode2 size={14} /><span>Exports</span><span className="list-count mono">{String(exports.length).padStart(2, '0')}</span></div>
                 <div className="export-list">
@@ -202,7 +239,7 @@ export default function NodeInspector({
             <motion.div key="code" className="inspector-tab code-tab" initial={{ opacity: 0, y: 8, filter: 'blur(6px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} exit={{ opacity: 0, y: -6, filter: 'blur(6px)' }} transition={{ duration: 0.28, ease: tabEase }}>
               <div className="code-toolbar">
                 <span className="mono">{selected.language} · {sourceLines.length} lines</span>
-                <button type="button" onClick={copyCode}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? 'Copied' : 'Copy'}</button>
+                <button type="button" onClick={copyCode}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? 'Copied' : copyError ? 'Copy failed' : 'Copy'}</button>
               </div>
               <div className="code-view" role="region" aria-label={`Source code for ${selected.id}`}>
                 {sourceLines.map((line, index) => {
@@ -222,6 +259,7 @@ export default function NodeInspector({
           {tab === 'impact' && (
             <motion.div key="impact" className="inspector-tab" initial={{ opacity: 0, y: 8, filter: 'blur(6px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} exit={{ opacity: 0, y: -6, filter: 'blur(6px)' }} transition={{ duration: 0.28, ease: tabEase }}>
               <button type="button" className={`simulate-button ${simulateEdit ? 'active' : ''}`} onClick={onToggleSimulate}><span>{simulateEdit ? 'Simulation Active' : 'Simulate Edit'}</span><span className="simulate-state mono">{simulateEdit ? 'ON' : 'OFF'}</span></button>
+              <button type="button" className="risk-report-button" onClick={copyRiskReport}><Copy size={13} />{reportState === 'copied' ? 'Copied' : reportState === 'error' ? 'Copy failed' : 'Copy PR Risk Report'}</button>
               <div className="impact-summary">
                 <div><span>Direct</span><strong className="mono tier-direct">{impact.tier1.length}</strong></div>
                 <div><span>Indirect</span><strong className="mono tier-indirect">{impact.tier2.length}</strong></div>

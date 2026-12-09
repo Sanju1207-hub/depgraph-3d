@@ -23,6 +23,7 @@ export interface ImportLineMetadata {
 }
 
 export type RiskLevel = 'Low' | 'Medium' | 'Critical'
+export type ModuleRole = 'Core Foundation' | 'Balanced Module' | 'Leaf / UI Module'
 
 export interface GraphNode extends SourceFile {
   inDegree: number
@@ -30,6 +31,8 @@ export interface GraphNode extends SourceFile {
   isOrphan: boolean
   isCircular: boolean
   risk: RiskLevel
+  instability: number
+  role: ModuleRole
   color: string
   x?: number
   y?: number
