@@ -1,4 +1,4 @@
-import type { GraphLink, GraphNode, SourceFile } from './types'
+import type { ExportItem, GraphLink, GraphNode, ImportLineMetadata, SourceFile } from './types'
 
 const IMPORT_PATTERNS = [
   /\bimport\s+(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g,
@@ -16,9 +16,32 @@ export function parseImports(content: string): string[] {
   return [...found]
 }
 
-function resolveImport(importer: string, specifier: string, available: Set<string>): string | undefined {
-  if (!specifier.startsWith('.')) return undefined
+export function extractExports(code: string): ExportItem[] {
+  const found = new Map<string, ExportItem['kind']>()
+  const patterns: Array<[RegExp, ExportItem['kind']]> = [
+    [/^\s*export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm, 'function'],
+    [/^\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)/gm, 'const'],
+    [/^\s*export\s+class\s+([A-Za-z_$][\w$]*)/gm, 'class'],
+    [/^\s*export\s+interface\s+([A-Za-z_$][\w$]*)/gm, 'interface'],
+    [/^\s*export\s+type\s+([A-Za-z_$][\w$]*)/gm, 'type'],
+    [/^\s*export\s+enum\s+([A-Za-z_$][\w$]*)/gm, 'type'],
+  ]
+  for (const [pattern, kind] of patterns) {
+    for (const match of code.matchAll(pattern)) found.set(match[1], kind)
+  }
+  const defaultPattern = /^\s*export\s+default\s+(?:(?:async\s+)?(?:function|class)\s+([A-Za-z_$][\w$]*))?/gm
+  for (const match of code.matchAll(defaultPattern)) found.set(match[1] || 'default', 'default')
+  for (const match of code.matchAll(/^\s*export\s*\{([^}]*)\}/gm)) {
+    for (const item of match[1].split(',')) {
+      const name = item.trim().split(/\s+as\s+/)[0]?.trim()
+      if (name) found.set(name, 'const')
+    }
+  }
+  return [...found].map(([name, kind]) => ({ name, kind }))
+}
 
+export function resolveRelativeImport(importer: string, specifier: string, available: Set<string>): string | undefined {
+  if (!specifier.startsWith('.')) return undefined
   const parts = importer.split('/')
   parts.pop()
   for (const part of specifier.split('/')) {
@@ -26,9 +49,20 @@ function resolveImport(importer: string, specifier: string, available: Set<strin
     if (part === '..') parts.pop()
     else parts.push(part)
   }
-
   const base = parts.join('/')
   return EXTENSIONS.map((extension) => `${base}${extension}`).find((candidate) => available.has(candidate))
+}
+
+export function extractImportMetadata(code: string, importer: string, available: Set<string>): ImportLineMetadata[] {
+  const metadata: ImportLineMetadata[] = []
+  code.split(/\r?\n/).forEach((rawLine, index) => {
+    const match = rawLine.match(/\b(?:import|export)\b[\s\S]*?\bfrom\s+['"]([^'"]+)['"]|(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/)
+    const specifier = match?.[1] ?? match?.[2]
+    if (!specifier) return
+    const targetNodeId = resolveRelativeImport(importer, specifier, available)
+    if (targetNodeId) metadata.push({ lineNumber: index + 1, rawLine, targetNodeId })
+  })
+  return metadata
 }
 
 export function createLinks(files: SourceFile[]): GraphLink[] {
@@ -36,7 +70,7 @@ export function createLinks(files: SourceFile[]): GraphLink[] {
   const links: GraphLink[] = []
   for (const file of files) {
     for (const specifier of file.imports) {
-      const target = resolveImport(file.id, specifier, available)
+      const target = resolveRelativeImport(file.id, specifier, available)
       if (target && target !== file.id) links.push({ source: file.id, target, isCircular: false })
     }
   }
@@ -45,12 +79,16 @@ export function createLinks(files: SourceFile[]): GraphLink[] {
 
 export function resolveAndAnalyze(files: SourceFile[]): { nodes: GraphNode[]; links: GraphLink[] } {
   const links = createLinks(files)
+  const available = new Set(files.map((file) => file.id))
   const nodes: GraphNode[] = files.map((file, index) => ({
     ...file,
+    exports: file.exports ?? extractExports(file.content),
+    importMetadata: file.importMetadata ?? extractImportMetadata(file.content, file.id, available),
     inDegree: 0,
     outDegree: 0,
     isOrphan: false,
     isCircular: false,
+    risk: 'Low',
     color: folderColor(file.folder),
     x: Math.cos(index * 2.4) * 5,
     y: Math.sin(index * 1.7) * 5,
@@ -72,6 +110,7 @@ export function resolveAndAnalyze(files: SourceFile[]): { nodes: GraphNode[]; li
   for (const node of nodes) {
     node.isOrphan = node.inDegree === 0 && node.outDegree === 0
     node.isCircular = circularLinks.has(node.id)
+    node.risk = node.isCircular || node.inDegree >= 7 ? 'Critical' : node.inDegree >= 3 ? 'Medium' : 'Low'
   }
   return { nodes, links }
 }

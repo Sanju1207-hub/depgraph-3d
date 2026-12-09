@@ -5,13 +5,31 @@ export interface SourceFile {
   language: 'TypeScript' | 'JavaScript'
   folder: string
   imports: string[]
+  exports?: ExportItem[]
+  importMetadata?: ImportLineMetadata[]
 }
+
+export type ExportKind = 'function' | 'const' | 'class' | 'interface' | 'type' | 'default'
+
+export interface ExportItem {
+  name: string
+  kind: ExportKind
+}
+
+export interface ImportLineMetadata {
+  lineNumber: number
+  rawLine: string
+  targetNodeId: string
+}
+
+export type RiskLevel = 'Low' | 'Medium' | 'Critical'
 
 export interface GraphNode extends SourceFile {
   inDegree: number
   outDegree: number
   isOrphan: boolean
   isCircular: boolean
+  risk: RiskLevel
   color: string
   x?: number
   y?: number

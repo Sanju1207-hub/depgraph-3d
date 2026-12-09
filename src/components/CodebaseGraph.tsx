@@ -4,18 +4,24 @@ import {
   BufferGeometry,
   Float32BufferAttribute,
   Group,
+  Color,
+  FogExp2,
   IcosahedronGeometry,
   LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   OctahedronGeometry,
+  PerspectiveCamera,
   Points,
   PointsMaterial,
   SphereGeometry,
   TorusGeometry,
+  Vector3,
+  Vector2,
 } from 'three'
-import { getBlastRadius, getImports } from '../engine/graphAnalyzer'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { getBlastRadius, getImports, getTieredImpact } from '../engine/graphAnalyzer'
 import type { CodebaseGraphData, GraphLink, GraphNode } from '../engine/types'
 
 interface CodebaseGraphProps {
@@ -27,6 +33,8 @@ interface CodebaseGraphProps {
   onSelect: (node: GraphNode | null) => void
   onInteraction: () => void
   onFlyToReady: (flyTo: (id: string) => void) => void
+  simulateEdit: boolean
+  impactNodeId: string | null
 }
 
 const sphereGeometry = new SphereGeometry(2.2, 12, 10)
@@ -34,6 +42,9 @@ const hubGeometry = new IcosahedronGeometry(3.1, 0)
 const entryGeometry = new OctahedronGeometry(2.8, 0)
 const ringGeometry = new TorusGeometry(4.5, 0.075, 6, 48)
 const ringMaterial = new MeshBasicMaterial({ color: '#E7EDF7', transparent: true, opacity: 0.48 })
+const selectedRingMaterial = new MeshBasicMaterial({ color: '#ECEAE4', transparent: true, opacity: 0.74 })
+const tier1RingMaterial = new MeshBasicMaterial({ color: '#E04836', transparent: true, opacity: 0.86 })
+const tier2RingMaterial = new MeshBasicMaterial({ color: '#E8943A', transparent: true, opacity: 0.78 })
 const materialCache = new Map<string, MeshStandardMaterial>()
 const linkMaterialCache = new Map<string, LineBasicMaterial>()
 const starGeometry = new BufferGeometry()
@@ -86,6 +97,8 @@ export default function CodebaseGraph({
   onSelect,
   onInteraction,
   onFlyToReady,
+  simulateEdit,
+  impactNodeId,
 }: CodebaseGraphProps) {
   const graphRef = useRef<ForceGraphMethods<NodeObject<GraphNode>, LinkObject<NodeObject<GraphNode>, GraphLink>> | undefined>(undefined)
   const objectsRef = useRef(new Map<string, Group>())
@@ -96,6 +109,24 @@ export default function CodebaseGraph({
   const cameraTimerRef = useRef<number | null>(null)
   const orbitAngleRef = useRef(0)
   const stars = useMemo(() => new Points(starGeometry, starMaterial), [])
+  const dustGeometry = useMemo(() => {
+    const geometry = new BufferGeometry()
+    const positions = new Float32Array(180 * 3)
+    let value = 173
+    for (let index = 0; index < positions.length; index += 1) {
+      value = (value * 16807) % 2147483647
+      positions[index] = (value / 2147483647 - 0.5) * 520
+    }
+    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+    return geometry
+  }, [])
+  const dust = useMemo(() => new Points(dustGeometry, new PointsMaterial({
+    color: '#D8C8A9',
+    size: 0.48,
+    transparent: true,
+    opacity: 0.22,
+    sizeAttenuation: true,
+  })), [dustGeometry])
 
   useEffect(() => {
     selectedRef.current = selectedId
@@ -120,10 +151,17 @@ export default function CodebaseGraph({
   }, [])
 
   const highlightedIds = useMemo(() => {
+    if (simulateEdit && impactNodeId) {
+      const impact = getTieredImpact(impactNodeId, data.links, data.nodes.length)
+      return new Set([impactNodeId, ...impact.tier1, ...impact.tier2])
+    }
     if (!selectedId) return null
     const ids = new Set([selectedId, ...getImports(selectedId, data.links), ...getBlastRadius(selectedId, data.links)])
     return ids
-  }, [data.links, selectedId])
+  }, [data.links, data.nodes.length, impactNodeId, selectedId, simulateEdit])
+  const impactWaves = useMemo(() => simulateEdit && impactNodeId
+    ? getTieredImpact(impactNodeId, data.links, data.nodes.length)
+    : null, [data.links, data.nodes.length, impactNodeId, simulateEdit])
 
   const visibleNodes = useCallback((node: GraphNode) => showOrphans || !node.isOrphan, [showOrphans])
   const visibleLinks = useCallback((link: GraphLink) => {
@@ -139,15 +177,29 @@ export default function CodebaseGraph({
     || highlightedIds.has(endpointId(link.source))
     || highlightedIds.has(endpointId(link.target)), [highlightedIds])
   const linkColor = useCallback((link: GraphLink) => {
+    const source = endpointId(link.source)
+    const target = endpointId(link.target)
+    if (simulateEdit && impactWaves) {
+      if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return '#E04836'
+      if (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target)) return '#E8943A'
+      return '#1D2227'
+    }
     if (link.isCircular) return '#EF4444'
     if (highlightedIds && !isHighlightedLink(link)) return '#343a45'
     return '#667487'
-  }, [highlightedIds, isHighlightedLink])
+  }, [highlightedIds, impactWaves, isHighlightedLink, simulateEdit])
   const linkLineMaterial = useCallback((link: GraphLink) => {
+    const source = endpointId(link.source)
+    const target = endpointId(link.target)
+    if (simulateEdit && impactWaves) {
+      if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return linkMaterial('#E04836', 0.92)
+      if (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target)) return linkMaterial('#E8943A', 0.82)
+      return linkMaterial('#1D2227', 0.12)
+    }
     if (link.isCircular) return linkMaterial('#EF4444', 0.92)
     if (highlightedIds && !isHighlightedLink(link)) return linkMaterial('#343a45', 0.08)
     return linkMaterial('#667487', highlightedIds ? 0.68 : 0.48)
-  }, [highlightedIds, isHighlightedLink])
+  }, [highlightedIds, impactWaves, isHighlightedLink, simulateEdit])
   const linkWidth = useCallback((link: GraphLink) => link.isCircular ? 1.15 : 0.45, [])
 
   const flyTo = useCallback((id: string) => {
@@ -164,22 +216,35 @@ export default function CodebaseGraph({
       const length = Math.hypot(x, y, z) || 1
       const distance = Math.max(38, length * 0.32)
       position = { x: x + (x / length) * distance, y: y + (y / length) * distance + 8, z: z + (z / length) * distance }
-      lookAt = { x, y, z }
+      lookAt = { x: x - 14, y, z }
     }
-    const transition = () => {
-      cameraTimerRef.current = null
-      const currentGraph = graphRef.current
-      if (!currentGraph) return
-      cameraBusyUntilRef.current = Date.now() + 1000
-      currentGraph.cameraPosition(position, lookAt, 1000)
+    const camera = graph.camera()
+    const start = camera.position.clone()
+    const end = new Vector3(position.x, position.y, position.z)
+    const lookStart = new Vector3()
+    camera.getWorldDirection(lookStart)
+    const target = new Vector3(lookAt.x, lookAt.y, lookAt.z)
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const duration = reducedMotion ? 1 : 1250
+    const started = performance.now()
+    const animateCamera = (now: number) => {
+      const raw = Math.min(1, (now - started) / duration)
+      const eased = 1 - Math.pow(1 - raw, 3)
+      camera.position.lerpVectors(start, end, eased)
+      camera.lookAt(
+        target.x,
+        target.y,
+        target.z,
+      )
+      if (raw < 1) {
+        cameraTimerRef.current = window.requestAnimationFrame(animateCamera)
+      } else {
+        cameraTimerRef.current = null
+        cameraBusyUntilRef.current = Date.now() + 100
+      }
     }
-    const delay = cameraBusyUntilRef.current - Date.now() + 80
-    if (delay > 0) {
-      if (cameraTimerRef.current !== null) window.clearTimeout(cameraTimerRef.current)
-      cameraTimerRef.current = window.setTimeout(transition, delay)
-    } else {
-      transition()
-    }
+    if (cameraTimerRef.current !== null) cancelAnimationFrame(cameraTimerRef.current)
+    cameraTimerRef.current = window.requestAnimationFrame(animateCamera)
   }, [])
 
   useEffect(() => {
@@ -190,13 +255,34 @@ export default function CodebaseGraph({
     const graph = graphRef.current
     if (!graph) return
     const scene = graph.scene()
-    graph.camera().position.set(0, 0, 185)
-    graph.camera().lookAt(0, 0, 0)
+    scene.background = new Color(0x060a0d)
+    scene.fog = new FogExp2(0x050a0e, 0.0022)
+    const camera = graph.camera()
+    if (camera instanceof PerspectiveCamera) {
+      camera.fov = 43
+      camera.updateProjectionMatrix()
+    }
+    camera.position.set(0, 0, 185)
+    camera.lookAt(0, 0, 0)
     scene.add(stars)
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) scene.add(dust)
+    const bloom = new UnrealBloomPass(
+      new Vector2(window.innerWidth, window.innerHeight),
+      0.45,
+      0.6,
+      0.65,
+    )
+    graph.postProcessingComposer().addPass(bloom)
+    const bloomComposer = graph.postProcessingComposer()
+    bloomComposer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     return () => {
       scene.remove(stars)
+      scene.remove(dust)
+      bloom.dispose()
+      dustGeometry.dispose()
+      starGeometry.dispose()
     }
-  }, [stars])
+  }, [dust, dustGeometry, stars])
 
   useEffect(() => {
     let frame = 0
@@ -216,14 +302,23 @@ export default function CodebaseGraph({
       }
       const activeId = selectedRef.current ?? hoveredRef.current
       for (const [id, group] of objectsRef.current) {
-        const dimmed = selectedRef.current !== null
+        const dimmed = (selectedRef.current !== null || simulateEdit)
           && id !== selectedRef.current
           && !highlightedIds?.has(id)
         const desiredScale = dimmed ? 0.62 : 1
         group.scale.setScalar(group.scale.x + (desiredScale - group.scale.x) * 0.12)
         const ring = group.children.find((child) => child.userData.selectionRing)
-        if (ring) {
+        if (ring instanceof Mesh) {
           ring.visible = id === activeId
+          if (simulateEdit && impactWaves?.tier1.includes(id)) ring.material = tier1RingMaterial
+          else if (simulateEdit && impactWaves?.tier2.includes(id)) ring.material = tier2RingMaterial
+          else ring.material = id === selectedRef.current ? selectedRingMaterial : ringMaterial
+          if (simulateEdit && (impactWaves?.tier1.includes(id) || impactWaves?.tier2.includes(id))) {
+            const pulse = 1 + Math.sin(performance.now() * (impactWaves.tier1.includes(id) ? 0.006 : 0.0038)) * 0.12
+            ring.scale.setScalar(pulse)
+          } else {
+            ring.scale.setScalar(1)
+          }
           ring.rotation.x += 0.006
           ring.rotation.y += 0.01
         }
@@ -239,13 +334,17 @@ export default function CodebaseGraph({
       }
       stars.rotation.y += 0.00004
       stars.rotation.x += 0.000015
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        dust.rotation.y += 0.00008
+        dust.position.y = Math.sin(performance.now() * 0.00012) * 4
+      }
     }
     animate()
     return () => cancelAnimationFrame(frame)
-  }, [autoOrbit, highlightedIds, stars])
+  }, [autoOrbit, dust, highlightedIds, impactWaves, simulateEdit, stars])
 
   useEffect(() => () => {
-    if (cameraTimerRef.current !== null) window.clearTimeout(cameraTimerRef.current)
+    if (cameraTimerRef.current !== null) window.cancelAnimationFrame(cameraTimerRef.current)
   }, [])
 
   return (
@@ -253,7 +352,7 @@ export default function CodebaseGraph({
       <ForceGraph3D
         ref={graphRef}
         graphData={data}
-        backgroundColor="#09090B"
+        backgroundColor="#060A0D"
         showNavInfo={false}
         nodeId="id"
         nodeLabel={(node: GraphNode) => `${node.id}\n${node.inDegree} imports · ${node.outDegree} dependents`}
@@ -268,10 +367,25 @@ export default function CodebaseGraph({
         linkDirectionalArrowLength={1.6}
         linkDirectionalArrowRelPos={0.86}
         linkDirectionalArrowColor={linkColor}
-        linkDirectionalParticles={(link: GraphLink) => highlightedIds && !isHighlightedLink(link) ? 0 : link.isCircular ? 3 : 1}
+        linkDirectionalParticles={(link: GraphLink) => {
+          if (simulateEdit && impactWaves) {
+            const source = endpointId(link.source)
+            const target = endpointId(link.target)
+            if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return 3
+            if (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target)) return 2
+            return 0
+          }
+          return highlightedIds && !isHighlightedLink(link) ? 0 : link.isCircular ? 3 : 1
+        }}
         linkDirectionalParticleSpeed={(link: GraphLink) => link.isCircular ? 0.009 : 0.0035}
         linkDirectionalParticleWidth={(link: GraphLink) => link.isCircular ? 1.5 : 0.8}
-        linkDirectionalParticleColor={(link: GraphLink) => link.isCircular ? '#EF4444' : '#9DB7D8'}
+        linkDirectionalParticleColor={(link: GraphLink) => {
+          const source = endpointId(link.source)
+          const target = endpointId(link.target)
+          if (simulateEdit && impactWaves?.tier1.includes(source) || simulateEdit && impactWaves?.tier1.includes(target)) return '#E04836'
+          if (simulateEdit && impactWaves?.tier2.includes(source) || simulateEdit && impactWaves?.tier2.includes(target)) return '#E8943A'
+          return link.isCircular ? '#EF4444' : '#9DB7D8'
+        }}
         d3AlphaDecay={0.03}
         d3VelocityDecay={0.3}
         warmupTicks={40}

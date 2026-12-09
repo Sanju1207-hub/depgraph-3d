@@ -27,3 +27,13 @@ Enter a public GitHub repository as `owner/repo` and choose **Analyze**. The cli
 - Drag to orbit and zoom with the mouse wheel. User interaction pauses Auto-Orbit.
 - Use **Circular loops only** and **Show orphans** in the legend to filter the graph.
 - Choose **Sample Repo** at any time to restore the bundled example.
+
+## Code and impact inspector
+
+Selecting a file opens a three-tab inspector:
+
+- **Overview** shows degrees, deterministic risk, exports, and direct dependencies or dependents.
+- **Code** displays the raw cached source, line numbers, syntax highlighting, copy support, clickable resolved imports, and back-navigation.
+- **Impact** provides tiered blast-radius waves and an interactive testing checklist for direct and indirect dependents.
+
+Selecting a file or opening **Simulate Edit** affects only the existing in-memory graph. Switching tabs or jumping imports never triggers another GitHub request.

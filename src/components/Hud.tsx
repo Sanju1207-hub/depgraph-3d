@@ -1,8 +1,6 @@
-import { AnimatePresence, motion, useMotionValue, useSpring } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity,
-  ArrowDownLeft,
-  ArrowUpRight,
   ChevronRight,
   CircleHelp,
   Command,
@@ -13,8 +11,8 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { getBlastRadius } from '../engine/graphAnalyzer'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import NodeInspector from './NodeInspector'
 import type { GraphNode } from '../engine/types'
 import type { CodebaseGraphData } from '../engine/types'
 
@@ -36,81 +34,23 @@ interface HudProps {
   onSelect: (node: GraphNode | null) => void
   onFlyTo: (id: string) => void
   onDismissError: () => void
+  simulateEdit: boolean
+  onToggleSimulate: () => void
 }
 
 const panelTransition = { duration: 0.46, ease: [0.16, 1, 0.3, 1] as const }
-
-function TiltCard({ label, value, icon }: { label: string; value: string | number; icon: ReactNode }) {
-  const rawX = useMotionValue(0)
-  const rawY = useMotionValue(0)
-  const rotateX = useSpring(rawX, { stiffness: 240, damping: 26 })
-  const rotateY = useSpring(rawY, { stiffness: 240, damping: 26 })
-  return (
-    <motion.div
-      className="metric-card"
-      style={{ rotateX, rotateY, transformPerspective: 800 }}
-      onPointerMove={(event) => {
-        const bounds = event.currentTarget.getBoundingClientRect()
-        rawX.set(-((event.clientY - bounds.top) / bounds.height - 0.5) * 8)
-        rawY.set(((event.clientX - bounds.left) / bounds.width - 0.5) * 8)
-      }}
-      onPointerLeave={() => {
-        rawX.set(0)
-        rawY.set(0)
-      }}
-    >
-      <div className="metric-card-top"><span>{label}</span>{icon}</div>
-      <strong className="mono">{value}</strong>
-    </motion.div>
-  )
-}
-
-function NodeList({ title, icon, nodes, onPick }: {
-  title: string
-  icon: ReactNode
-  nodes: GraphNode[]
-  onPick: (node: GraphNode) => void
-}) {
-  return (
-    <section className="inspector-section">
-      <div className="section-title">{icon}<span>{title}</span><span className="list-count mono">{String(nodes.length).padStart(2, '0')}</span></div>
-      {nodes.length ? (
-        <div className="file-list">
-          {nodes.slice(0, 8).map((node) => (
-            <button type="button" className="file-row" key={node.id} onClick={() => onPick(node)}>
-              <FileCode2 size={14} color={node.color} />
-              <span className="mono">{node.id}</span>
-              <ChevronRight size={14} className="row-chevron" />
-            </button>
-          ))}
-          {nodes.length > 8 && <div className="more-note">+{nodes.length - 8} more files</div>}
-        </div>
-      ) : <p className="empty-note">No connected files</p>}
-    </section>
-  )
-}
 
 export default function Hud(props: HudProps) {
   const {
     data, selected, repository, loading, error, autoOrbit, circularOnly, showOrphans,
     onRepositoryChange, onAnalyze, onLoadSample, onToggleAutoOrbit, onToggleCircular,
-    onToggleOrphans, onSelect, onFlyTo, onDismissError,
+    onToggleOrphans, onSelect, onFlyTo, onDismissError, simulateEdit, onToggleSimulate,
   } = props
   const [commandOpen, setCommandOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeRow, setActiveRow] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const imports = useMemo(() => selected
-    ? data.links.filter((link) => (typeof link.source === 'string' ? link.source : link.source.id) === selected.id)
-      .map((link) => data.nodes.find((node) => node.id === (typeof link.target === 'string' ? link.target : link.target.id)))
-      .filter((node): node is GraphNode => Boolean(node))
-    : [], [data.links, data.nodes, selected])
-  const dependents = useMemo(() => selected
-    ? data.links.filter((link) => (typeof link.target === 'string' ? link.target : link.target.id) === selected.id)
-      .map((link) => data.nodes.find((node) => node.id === (typeof link.source === 'string' ? link.source : link.source.id)))
-      .filter((node): node is GraphNode => Boolean(node))
-    : [], [data.links, data.nodes, selected])
   const filteredNodes = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return data.nodes.filter((node) => node.id.toLowerCase().includes(needle)).slice(0, 9)
@@ -195,28 +135,15 @@ export default function Hud(props: HudProps) {
 
       <AnimatePresence>
         {selected && (
-          <motion.aside
-            className="inspector hud-panel"
-            initial={{ opacity: 0, x: 28, rotateY: -5, z: -18 }}
-            animate={{ opacity: 1, x: 0, rotateY: 0, z: 0 }}
-            exit={{ opacity: 0, x: 22, rotateY: -4 }}
-            transition={panelTransition}
-          >
-            <div className="inspector-head">
-              <div><span className="eyebrow">FILE INSPECTOR</span><button type="button" className="icon-button close-inspector" aria-label="Close inspector" onClick={() => onSelect(null)}><X size={16} /></button></div>
-              <div className="selected-path mono"><FileCode2 size={15} color={selected.color} />{selected.id}</div>
-              <div className="selected-meta"><span className="language-chip">{selected.language}</span><span>{selected.lines} lines</span>{selected.isCircular && <span className="cycle-chip">CIRCULAR</span>}</div>
-            </div>
-            <div className="metric-grid">
-              <TiltCard label="Lines" value={selected.lines} icon={<FileCode2 size={14} />} />
-              <TiltCard label="In-degree" value={selected.inDegree} icon={<ArrowDownLeft size={14} />} />
-              <TiltCard label="Out-degree" value={selected.outDegree} icon={<ArrowUpRight size={14} />} />
-              <TiltCard label="Blast radius" value={getBlastRadius(selected.id, data.links).size} icon={<Crosshair size={14} />} />
-            </div>
-            <NodeList title="Imports" icon={<ArrowUpRight size={14} />} nodes={imports} onPick={pickNode} />
-            <NodeList title="Dependents" icon={<ArrowDownLeft size={14} />} nodes={dependents} onPick={pickNode} />
-            <button type="button" className="focus-button" onClick={() => onFlyTo(selected.id)}><LocateFixed size={15} />Focus in graph</button>
-          </motion.aside>
+          <NodeInspector
+            data={data}
+            selected={selected}
+            simulateEdit={simulateEdit}
+            onToggleSimulate={onToggleSimulate}
+            onClose={() => onSelect(null)}
+            onSelect={onSelect}
+            onFlyTo={onFlyTo}
+          />
         )}
       </AnimatePresence>
 
