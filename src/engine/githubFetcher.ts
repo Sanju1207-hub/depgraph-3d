@@ -16,6 +16,10 @@ interface GitHubFileContent {
   encoding: string
 }
 
+interface GitHubErrorResponse {
+  message?: string
+}
+
 const SOURCE_FILE = /\.(?:ts|tsx|js|jsx)$/i
 const IGNORED_PATH = /(^|\/)(?:node_modules|dist|build|\.git)(\/|$)/i
 const MAX_FILES = 200
@@ -30,16 +34,43 @@ async function githubJson<T>(url: string, signal?: AbortSignal, token?: string):
     },
   })
   if (!response.ok) {
-    throw new Error(`GitHub request failed (${response.status}): ${url}`)
+    if (response.status === 403 || response.status === 429) {
+      const reset = response.headers.get('x-ratelimit-reset')
+      const resetTime = reset ? Number(reset) : NaN
+      const retryAt = Number.isFinite(resetTime) ? new Date(resetTime * 1000).toLocaleTimeString() : null
+      throw new Error(`GitHub rate limit or access restriction (${response.status}).${retryAt ? ` Try again after ${retryAt}.` : ' Try again later or check your token.'}`)
+    }
+    let message = response.statusText
+    try {
+      const body = await response.json() as GitHubErrorResponse
+      if (body.message) message = body.message
+    } catch {
+      message = response.statusText || 'Unknown GitHub API error'
+    }
+    throw new Error(`GitHub request failed (${response.status}): ${message}`)
   }
   return response.json() as Promise<T>
 }
 
-export async function fetchGitHubRepository(repository: string, signal?: AbortSignal, token?: string): Promise<CodebaseGraphData> {
-  const match = repository.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').match(/^([^/]+)\/([^/]+)$/)
-  if (!match) throw new Error('Enter a GitHub repository as owner/repo.')
+function parseRepositoryName(input: string): [string, string] {
+  const value = input.trim()
+  let path = value
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value)
+      if (url.hostname.toLowerCase() !== 'github.com') throw new Error()
+      path = url.pathname.replace(/^\/|\/$/g, '')
+    } catch {
+      throw new Error('Enter a GitHub repository as owner/repo or a github.com repository URL.')
+    }
+  }
+  const match = path.replace(/\.git$/i, '').match(/^([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)$/)
+  if (!match) throw new Error('Enter a GitHub repository as owner/repo or a github.com repository URL.')
+  return [match[1], match[2]]
+}
 
-  const [, owner, repo] = match
+export async function fetchGitHubRepository(repository: string, signal?: AbortSignal, token?: string): Promise<CodebaseGraphData> {
+  const [owner, repo] = parseRepositoryName(repository)
   const apiRoot = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
   const details = await githubJson<GitRepository>(apiRoot, signal, token)
   const tree = await githubJson<{ tree: GitTreeEntry[]; truncated?: boolean }>(
@@ -66,6 +97,9 @@ export async function fetchGitHubRepository(repository: string, signal?: AbortSi
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       })
       if (response.ok) return response.text()
+      if (!token && (response.status === 403 || response.status === 429)) {
+        throw new Error(`GitHub rate limit or access restriction (${response.status}) while fetching ${entry.path}. Try again later or use an optional GitHub token.`)
+      }
       if (!token) throw new Error(`Could not fetch ${entry.path} (${response.status}).`)
       const path = entry.path.split('/').map(encodeURIComponent).join('/')
       const privateContent = await githubJson<GitHubFileContent>(

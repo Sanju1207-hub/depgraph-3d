@@ -1,5 +1,5 @@
-import { parseImports, resolveAndAnalyze } from './importParser'
-import type { SourceFile } from './types'
+import { parseImports, resolveAndAnalyze } from '../engine/importParser'
+import type { SourceFile } from '../engine/types'
 
 const definitions: Array<[string, string, string]> = [
   ['src/main.tsx', "import App from './App';\nimport './index.css';", 'createRoot(document.getElementById("root")!).render(<App />)'],

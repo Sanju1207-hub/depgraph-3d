@@ -5,9 +5,10 @@ import {
   CylinderGeometry,
   DirectionalLight,
   Float32BufferAttribute,
-  Group,
   Color,
   FogExp2,
+  GridHelper,
+  Group,
   HemisphereLight,
   IcosahedronGeometry,
   LineBasicMaterial,
@@ -15,26 +16,20 @@ import {
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
-  ShaderMaterial,
   OctahedronGeometry,
-  PlaneGeometry,
-  PointLight,
   PerspectiveCamera,
   Points,
   PointsMaterial,
   SphereGeometry,
   TorusGeometry,
   Vector3,
-  Vector2,
-  CanvasTexture,
-  RepeatWrapping,
 } from 'three'
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { getBlastRadius, getImports, getTieredImpact } from '../engine/graphAnalyzer'
 import type { CodebaseGraphData, GraphLink, GraphNode } from '../engine/types'
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion'
 
-interface CodebaseGraphProps {
+export interface CodebaseGraphProps {
   data: CodebaseGraphData
   selectedId: string | null
   circularOnly: boolean
@@ -46,6 +41,7 @@ interface CodebaseGraphProps {
   simulateEdit: boolean
   impactNodeId: string | null
   tourStep: number
+  onWebGLError: (error: Error) => void
 }
 
 const sphereGeometry = new SphereGeometry(2.2, 12, 10)
@@ -55,16 +51,17 @@ const lanternCageGeometry = new IcosahedronGeometry(4.5, 1)
 const entryGeometry = new OctahedronGeometry(2.8, 0)
 const entryRingGeometry = new TorusGeometry(5.1, 0.045, 6, 48)
 const gatePillarGeometry = new CylinderGeometry(0.13, 0.18, 4.8, 6)
-const groundGeometry = new PlaneGeometry(1800, 1800)
 const ringGeometry = new TorusGeometry(4.5, 0.075, 6, 48)
 const ringMaterial = new MeshBasicMaterial({ color: '#E7EDF7', transparent: true, opacity: 0.48 })
 const selectedRingMaterial = new MeshBasicMaterial({ color: '#ECEAE4', transparent: true, opacity: 0.74 })
 const tier1RingMaterial = new MeshBasicMaterial({ color: '#E04836', transparent: true, opacity: 0.86 })
 const tier2RingMaterial = new MeshBasicMaterial({ color: '#E8943A', transparent: true, opacity: 0.78 })
 const cycleRingMaterial = new MeshBasicMaterial({ color: '#E04836', transparent: true, opacity: 0.72 })
-const lanternCoreMaterial = new MeshStandardMaterial({ color: '#F3BE6E', emissive: '#F3A44A', emissiveIntensity: 2.2, roughness: 0.24 })
+const lanternCoreMaterial = new MeshStandardMaterial({ color: '#C6A36B', emissive: '#9B622C', emissiveIntensity: 0.24, roughness: 0.38, metalness: 0.24 })
 const lanternCageMaterial = new MeshBasicMaterial({ color: '#E8943A', wireframe: true, transparent: true, opacity: 0.5 })
 const gateMaterial = new MeshStandardMaterial({ color: '#243B42', emissive: '#54B9C1', emissiveIntensity: 0.23, metalness: 0.72, roughness: 0.28 })
+const cycleNodeMaterial = new MeshStandardMaterial({ color: '#451C20', emissive: '#E04836', emissiveIntensity: 0.34, roughness: 0.38, metalness: 0.18 })
+const hubNodeMaterial = new MeshStandardMaterial({ color: '#30251A', emissive: '#9B622C', emissiveIntensity: 0.12, metalness: 0.55, roughness: 0.42 })
 const materialCache = new Map<string, MeshStandardMaterial>()
 const frostedMaterialCache = new Map<string, MeshPhysicalMaterial>()
 const linkMaterialCache = new Map<string, LineBasicMaterial>()
@@ -113,11 +110,11 @@ function frostedMaterial(color: string, dimmed: boolean): MeshPhysicalMaterial {
     color: '#111820',
     emissive: color,
     emissiveIntensity: dimmed ? 0.02 : 0.11,
-    roughness: 0.3,
-    metalness: 0.42,
-    transmission: 0.16,
-    transparent: true,
-    opacity: dimmed ? 0.12 : 0.72,
+    roughness: 0.42,
+    metalness: 0.34,
+    transmission: 0,
+    transparent: dimmed,
+    opacity: dimmed ? 0.1 : 1,
     depthWrite: !dimmed,
     clearcoat: 0.62,
     clearcoatRoughness: 0.24,
@@ -126,66 +123,11 @@ function frostedMaterial(color: string, dimmed: boolean): MeshPhysicalMaterial {
   return material
 }
 
-function createRippleTexture(): CanvasTexture {
-  const canvas = document.createElement('canvas')
-  canvas.width = 128
-  canvas.height = 128
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('Unable to create the ground ripple texture.')
-  context.fillStyle = 'rgb(128,128,255)'
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  for (let index = 0; index < 18; index += 1) {
-    const radius = 7 + index * 6
-    context.beginPath()
-    context.ellipse(64, 64, radius, radius * 0.66, 0, 0, Math.PI * 2)
-    context.strokeStyle = `rgba(128,128,${128 + (index % 2) * 28},0.25)`
-    context.lineWidth = 1.2
-    context.stroke()
-  }
-  const texture = new CanvasTexture(canvas)
-  texture.wrapS = RepeatWrapping
-  texture.wrapT = RepeatWrapping
-  texture.repeat.set(28, 28)
-  return texture
-}
-
-const rippleReflectorShader = {
-  uniforms: {
-    color: { value: new Color('#111820') },
-    tDiffuse: { value: null },
-    textureMatrix: { value: null },
-    time: { value: 0 },
-  },
-  vertexShader: `
-    uniform mat4 textureMatrix;
-    varying vec4 vUv;
-    void main() {
-      vUv = textureMatrix * vec4(position, 1.0);
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    uniform vec3 color;
-    uniform sampler2D tDiffuse;
-    uniform float time;
-    varying vec4 vUv;
-    void main() {
-      vec2 uv = vUv.xy / vUv.w;
-      float ripple = sin(uv.x * 180.0 + uv.y * 140.0 + time * 0.7) * 0.0016
-        + sin(uv.y * 260.0 - uv.x * 90.0 - time * 0.5) * 0.001;
-      vec4 projected = vUv;
-      projected.xy += vec2(ripple, -ripple * 0.7) * projected.w;
-      vec3 reflection = texture2DProj(tDiffuse, projected).rgb;
-      gl_FragColor = vec4(mix(reflection, color, 0.12), 1.0);
-    }
-  `,
-}
-
 function endpointId(endpoint: string | GraphNode): string {
   return typeof endpoint === 'string' ? endpoint : endpoint.id
 }
 
-export default function CodebaseGraph({
+export default function GraphRenderer({
   data,
   selectedId,
   circularOnly,
@@ -197,21 +139,22 @@ export default function CodebaseGraph({
   simulateEdit,
   impactNodeId,
   tourStep,
+  onWebGLError,
 }: CodebaseGraphProps) {
-  const graphRef = useRef<ForceGraphMethods<NodeObject<GraphNode>, LinkObject<NodeObject<GraphNode>, GraphLink>> | undefined>(undefined)
+  const graphRef = useRef<ForceGraphMethods<NodeObject<GraphNode>, LinkObject<GraphNode, GraphLink>> | undefined>(undefined)
   const objectsRef = useRef(new Map<string, Group>())
   const selectedRef = useRef<string | null>(selectedId)
   const hoveredRef = useRef<string | null>(null)
   const dataRef = useRef(data)
-  const cameraBusyUntilRef = useRef(0)
+  const nodesByIdRef = useRef(new Map(data.nodes.map((node) => [node.id, node])))
   const cameraTimerRef = useRef<number | null>(null)
   const orbitAngleRef = useRef(0)
+  const previousFrameTimeRef = useRef(0)
   const parallaxTargetRef = useRef({ x: 0, y: 0 })
   const parallaxCurrentRef = useRef({ x: 0, y: 0 })
   const pointerDownRef = useRef(false)
-  const rippleTextureRef = useRef<CanvasTexture | null>(null)
-  const reflectorTimeRef = useRef<{ value: number } | null>(null)
   const [tier2ReadyForNode, setTier2ReadyForNode] = useState<string | null>(null)
+  const reducedMotion = usePrefersReducedMotion()
   const tier2Ready = simulateEdit && impactNodeId !== null && tier2ReadyForNode === impactNodeId
   const hubIds = useMemo(() => new Set(
     [...data.nodes]
@@ -220,6 +163,10 @@ export default function CodebaseGraph({
       .filter((node) => node.inDegree > 0)
       .map((node) => node.id),
   ), [data.nodes])
+  const driftPhases = useMemo(() => new Map(data.nodes.map((node) => [
+    node.id,
+    node.id.split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) * 0.017,
+  ])), [data.nodes])
   const stars = useMemo(() => new Points(starGeometry, starMaterial), [])
   const dustGeometry = useMemo(() => {
     const geometry = new BufferGeometry()
@@ -254,6 +201,7 @@ export default function CodebaseGraph({
   useEffect(() => {
     selectedRef.current = selectedId
     dataRef.current = data
+    nodesByIdRef.current = new Map(data.nodes.map((node) => [node.id, node]))
   }, [data, selectedId])
 
   useEffect(() => {
@@ -287,35 +235,28 @@ export default function CodebaseGraph({
     group.userData.kind = isCircular ? 'cycle' : isHub ? 'hub' : isEntry ? 'entry' : 'module'
     const geometry = isEntry ? entryGeometry : isHub || isCircular ? hubGeometry : sphereGeometry
     const material = isCircular
-      ? new MeshStandardMaterial({ color: '#451C20', emissive: '#E04836', emissiveIntensity: 0.82, roughness: 0.32 })
+      ? cycleNodeMaterial
       : isHub
-      ? new MeshStandardMaterial({ color: '#30251A', emissive: '#9B622C', emissiveIntensity: 0.34, metalness: 0.62, roughness: 0.3 })
+      ? hubNodeMaterial
       : isEntry
         ? gateMaterial
         : frostedMaterial(node.color, false)
     const mesh = new Mesh(geometry, material)
-    mesh.userData.nodeBody = true
+    group.userData.nodeBody = mesh
     group.userData.baseMaterial = material
     group.add(mesh)
     if (isHub) {
       const core = new Mesh(lanternCoreGeometry, lanternCoreMaterial)
-      core.userData.lanternCore = true
+      group.userData.lanternCore = core
       group.add(core)
       const cage = new Mesh(lanternCageGeometry, lanternCageMaterial)
-      cage.userData.lanternCage = true
+      group.userData.lanternCage = cage
       group.add(cage)
-      const light = new PointLight('#E8943A', 22, 68, 1.8)
-      light.position.set(0, 0, 0)
-      group.add(light)
-    }
-    if (isCircular) {
-      const warningLight = new PointLight('#E04836', 8, 35, 2)
-      group.add(warningLight)
     }
     if (isEntry) {
       const ring = new Mesh(entryRingGeometry, gateMaterial)
       ring.rotation.x = Math.PI / 2
-      ring.userData.gatewayRing = true
+      group.userData.gatewayRing = ring
       group.add(ring)
       for (const x of [-1.6, 1.6]) {
         const pillar = new Mesh(gatePillarGeometry, gateMaterial)
@@ -325,7 +266,7 @@ export default function CodebaseGraph({
     }
     const ring = new Mesh(ringGeometry, ringMaterial)
     ring.visible = false
-    ring.userData.selectionRing = true
+    group.userData.selectionRing = ring
     group.add(ring)
     objectsRef.current.set(node.id, group)
     return group
@@ -343,6 +284,12 @@ export default function CodebaseGraph({
   const impactWaves = useMemo(() => simulateEdit && impactNodeId
     ? getTieredImpact(impactNodeId, data.links, data.nodes.length)
     : null, [data.links, data.nodes.length, impactNodeId, simulateEdit])
+  useEffect(() => {
+    const nodeIds = new Set(data.nodes.map((node) => node.id))
+    for (const id of objectsRef.current.keys()) {
+      if (!nodeIds.has(id)) objectsRef.current.delete(id)
+    }
+  }, [data.nodes])
   const visibleNodes = useCallback((node: GraphNode) => showOrphans || !node.isOrphan, [showOrphans])
   const visibleLinks = useCallback((link: GraphLink) => {
     if (circularOnly && !link.isCircular) return false
@@ -386,30 +333,28 @@ export default function CodebaseGraph({
     const graph = graphRef.current
     if (!graph) return
     const camera = graph.camera()
+    const controls = graph.controls() as OrbitControls
     const start = camera.position.clone()
-    const startQuaternion = camera.quaternion.clone()
-    camera.position.copy(position)
-    camera.lookAt(target)
-    const endQuaternion = camera.quaternion.clone()
-    camera.position.copy(start)
-    camera.quaternion.copy(startQuaternion)
-    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : durationOverride ?? 1250
+    const startTarget = controls.target.clone()
+    const duration = reducedMotion ? 1 : durationOverride ?? 1250
     const started = performance.now()
     const animateCamera = (now: number) => {
       const raw = Math.min(1, (now - started) / duration)
-      const eased = 1 - Math.pow(1 - raw, 3)
+      const decay = 7
+      const end = 1 - (1 + decay) * Math.exp(-decay)
+      const eased = raw >= 1 ? 1 : (1 - (1 + decay * raw) * Math.exp(-decay * raw)) / end
       camera.position.lerpVectors(start, position, eased)
-      camera.quaternion.slerpQuaternions(startQuaternion, endQuaternion, eased)
+      controls.target.lerpVectors(startTarget, target, eased)
+      controls.update()
       if (raw < 1) {
         cameraTimerRef.current = window.requestAnimationFrame(animateCamera)
       } else {
         cameraTimerRef.current = null
-        cameraBusyUntilRef.current = Date.now() + 100
       }
     }
     if (cameraTimerRef.current !== null) cancelAnimationFrame(cameraTimerRef.current)
     cameraTimerRef.current = window.requestAnimationFrame(animateCamera)
-  }, [])
+  }, [reducedMotion])
   const flyTo = useCallback((id: string) => {
     if (!id) {
       flyToPoint(new Vector3(0, 40, 260), new Vector3(0, 0, 0))
@@ -431,6 +376,13 @@ export default function CodebaseGraph({
   useEffect(() => {
     const graph = graphRef.current
     if (!graph) return
+    const canvas = graph.renderer().domElement
+    graph.renderer().setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    const onContextLost = (event: Event) => {
+      event.preventDefault()
+      onWebGLError(new Error('The WebGL context was lost. Retry 3D or use the 2D file list below.'))
+    }
+    canvas.addEventListener('webglcontextlost', onContextLost)
     const scene = graph.scene()
     scene.background = new Color(0x060a0d)
     scene.fog = new FogExp2(0x050a0e, 0.0022)
@@ -442,69 +394,64 @@ export default function CodebaseGraph({
     camera.position.set(0, 0, 185)
     camera.lookAt(0, 0, 0)
     scene.add(stars)
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      scene.add(dust)
-      scene.add(rain)
+    if (!reducedMotion) scene.add(dust, rain)
+    const fill = new HemisphereLight('#C8D1DC', '#151A20', 0.72)
+    scene.add(fill)
+    const keyLight = new DirectionalLight('#DCE4EC', 1.25)
+    keyLight.position.set(-85, 110, 95)
+    scene.add(keyLight)
+    const rimLight = new DirectionalLight('#8299B0', 0.42)
+    rimLight.position.set(95, 28, -105)
+    scene.add(rimLight)
+    const grid = new GridHelper(520, 52, '#34414D', '#1B252E')
+    grid.position.y = -72
+    const gridMaterials = Array.isArray(grid.material) ? grid.material : [grid.material]
+    for (const material of gridMaterials) {
+      material.transparent = true
+      material.opacity = 0.14
+      material.depthWrite = false
     }
-    const hemisphere = new HemisphereLight('#9BAFC9', '#1A1724', 1.15)
-    scene.add(hemisphere)
-    const moonRim = new DirectionalLight('#BCD0E6', 1.8)
-    moonRim.position.set(-120, 150, 100)
-    scene.add(moonRim)
-    const warmRim = new DirectionalLight('#E0A96C', 0.55)
-    warmRim.position.set(100, 30, -120)
-    scene.add(warmRim)
-    const reflector = new Reflector(groundGeometry, {
-      color: '#111820',
-      textureWidth: Math.min(window.innerWidth, 768),
-      textureHeight: Math.min(window.innerHeight, 768),
-      clipBias: 0.003,
-      shader: rippleReflectorShader,
-    })
-    if (reflector.material instanceof ShaderMaterial) {
-      reflectorTimeRef.current = reflector.material.uniforms.time
-    }
-    reflector.rotation.x = -Math.PI / 2
-    reflector.position.y = -150
-    scene.add(reflector)
-    const rippleTexture = createRippleTexture()
-    rippleTextureRef.current = rippleTexture
-    const groundOverlay = new Mesh(groundGeometry, new MeshPhysicalMaterial({
-      color: '#121921',
-      roughness: 0.24,
-      metalness: 0.78,
-      normalMap: rippleTexture,
-      normalScale: new Vector2(0.13, 0.13),
-      transparent: true,
-      opacity: 0.22,
-      side: 2,
-      depthWrite: false,
-    }))
-    groundOverlay.rotation.x = -Math.PI / 2
-    groundOverlay.position.y = -149.85
-    scene.add(groundOverlay)
-    const bloom = new UnrealBloomPass(
-      new Vector2(window.innerWidth, window.innerHeight),
-      0.45,
-      0.6,
-      0.65,
-    )
-    graph.postProcessingComposer().addPass(bloom)
-    const bloomComposer = graph.postProcessingComposer()
-    bloomComposer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    scene.add(grid)
+    const controls = graph.controls() as OrbitControls
+    controls.enableDamping = true
+    controls.dampingFactor = 0.075
+    controls.rotateSpeed = 0.72
+    controls.zoomSpeed = 0.86
     return () => {
-      scene.remove(stars)
-      scene.remove(dust)
-      scene.remove(rain)
-      scene.remove(hemisphere, moonRim, warmRim, reflector, groundOverlay)
-      bloomComposer.removePass(bloom)
-      bloom.dispose()
-      reflector.dispose()
-      rippleTexture.dispose()
-      rippleTextureRef.current = null
-      reflectorTimeRef.current = null
-      ;(groundOverlay.material as MeshPhysicalMaterial).dispose()
+      scene.remove(stars, dust, rain, fill, keyLight, rimLight, grid)
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      grid.geometry.dispose()
+      for (const material of gridMaterials) material.dispose()
     }
+  }, [dust, onWebGLError, rain, reducedMotion, stars])
+
+  useEffect(() => () => {
+    for (const geometry of [sphereGeometry, hubGeometry, lanternCoreGeometry, lanternCageGeometry, entryGeometry, entryRingGeometry, gatePillarGeometry, ringGeometry, starGeometry]) {
+      geometry.dispose()
+    }
+    for (const material of [
+      ringMaterial,
+      selectedRingMaterial,
+      tier1RingMaterial,
+      tier2RingMaterial,
+      cycleRingMaterial,
+      lanternCoreMaterial,
+      lanternCageMaterial,
+      gateMaterial,
+      cycleNodeMaterial,
+      hubNodeMaterial,
+      ...materialCache.values(),
+      ...frostedMaterialCache.values(),
+      ...linkMaterialCache.values(),
+      dust.material as PointsMaterial,
+      rain.material as PointsMaterial,
+      stars.material as PointsMaterial,
+    ]) {
+      material.dispose()
+    }
+    materialCache.clear()
+    frostedMaterialCache.clear()
+    linkMaterialCache.clear()
   }, [dust, rain, stars])
 
   useEffect(() => {
@@ -537,16 +484,17 @@ export default function CodebaseGraph({
 
   useEffect(() => {
     let frame = 0
-    const animate = () => {
+    const animate = (now: number) => {
       frame = requestAnimationFrame(animate)
-      const renderer = graphRef.current?.renderer()
-      const pixelRatio = Math.min(window.devicePixelRatio, 2)
-      if (renderer && renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
-      if (reflectorTimeRef.current) reflectorTimeRef.current.value = performance.now() * 0.001
-      if (autoOrbit) {
+      const time = now * 0.001
+      const deltaScale = previousFrameTimeRef.current
+        ? Math.min((now - previousFrameTimeRef.current) / 16.67, 2)
+        : 1
+      previousFrameTimeRef.current = now
+      if (autoOrbit && !reducedMotion) {
         const camera = graphRef.current?.camera()
         if (camera) {
-          orbitAngleRef.current += 0.00032
+          orbitAngleRef.current += 0.00032 * deltaScale
           const angle = orbitAngleRef.current
           camera.position.set(Math.cos(angle) * 185, 58 + Math.sin(angle * 0.55) * 12, Math.sin(angle) * 185)
           camera.lookAt(0, 0, 0)
@@ -558,24 +506,26 @@ export default function CodebaseGraph({
           && id !== selectedRef.current
           && !highlightedIds?.has(id)
         const desiredScale = dimmed ? 0.62 : 1
-        group.scale.setScalar(group.scale.x + (desiredScale - group.scale.x) * 0.12)
-        const ring = group.children.find((child) => child.userData.selectionRing)
+        group.scale.setScalar(reducedMotion ? desiredScale : group.scale.x + (desiredScale - group.scale.x) * 0.12)
+        const ring = group.userData.selectionRing as Mesh
         if (ring instanceof Mesh) {
           ring.visible = id === activeId
           if (simulateEdit && impactWaves?.tier1.includes(id)) ring.material = tier1RingMaterial
           else if (simulateEdit && impactWaves?.tier2.includes(id)) ring.material = tier2RingMaterial
-          else ring.material = id === selectedRef.current ? selectedRingMaterial : dataRef.current.nodes.find((node) => node.id === id)?.isCircular ? cycleRingMaterial : ringMaterial
-          if (simulateEdit && (impactWaves?.tier1.includes(id) || impactWaves?.tier2.includes(id))) {
-            const pulse = 1 + Math.sin(performance.now() * (impactWaves.tier1.includes(id) ? 0.006 : 0.0038)) * 0.12
+          else ring.material = id === selectedRef.current ? selectedRingMaterial : nodesByIdRef.current.get(id)?.isCircular ? cycleRingMaterial : ringMaterial
+          if (!reducedMotion && simulateEdit && (impactWaves?.tier1.includes(id) || (tier2Ready && impactWaves?.tier2.includes(id)))) {
+            const pulse = 1 + Math.sin(time * (impactWaves.tier1.includes(id) ? 6 : 3.8)) * 0.08
             ring.scale.setScalar(pulse)
           } else {
             ring.scale.setScalar(1)
           }
-          ring.rotation.x += 0.006
-          ring.rotation.y += 0.01
+          if (!reducedMotion && ring.visible) {
+            ring.rotation.x += 0.003 * deltaScale
+            ring.rotation.y += 0.005 * deltaScale
+          }
         }
-        const body = group.children.find((child) => child.userData.nodeBody)
-        const node = dataRef.current.nodes.find((candidate) => candidate.id === id)
+        const body = group.userData.nodeBody as Mesh
+        const node = nodesByIdRef.current.get(id)
         if (body instanceof Mesh && node) {
           if (simulateEdit && impactWaves?.tier1.includes(id)) body.material = nodeMaterial('#E04836')
           else if (simulateEdit && impactWaves?.tier2.includes(id)) body.material = nodeMaterial('#E8943A')
@@ -584,27 +534,27 @@ export default function CodebaseGraph({
           else if (group.userData.kind === 'module') body.material = frostedMaterial(node.color, false)
           else body.material = group.userData.baseMaterial
         }
-        const gatewayRing = group.children.find((child) => child.userData.gatewayRing)
-        if (gatewayRing) gatewayRing.rotation.z += 0.003
-        const cage = group.children.find((child) => child.userData.lanternCage)
-        if (cage) {
-          cage.rotation.y += 0.0015
-          cage.rotation.x -= 0.001
+        const gatewayRing = group.userData.gatewayRing as Mesh | undefined
+        if (gatewayRing && !reducedMotion) gatewayRing.rotation.z += 0.0015 * deltaScale
+        const cage = group.userData.lanternCage as Mesh | undefined
+        if (cage && !reducedMotion && id === activeId) {
+          cage.rotation.y += 0.0008 * deltaScale
+          cage.rotation.x -= 0.0004 * deltaScale
         }
-        const core = group.children.find((child) => child.userData.lanternCore)
-        if (core) core.scale.setScalar(1 + Math.sin(performance.now() * 0.002) * 0.035)
-        if (group.userData.kind === 'cycle') {
-          const pulse = 1 + Math.sin(performance.now() * 0.004) * 0.055
+        const core = group.userData.lanternCore as Mesh | undefined
+        if (core && !reducedMotion && id === activeId) core.scale.setScalar(1 + Math.sin(time * 2) * 0.025)
+        if (group.userData.kind === 'cycle' && !reducedMotion) {
+          const pulse = 1 + Math.sin(time * 3.5) * 0.035
           group.scale.setScalar(dimmed ? 0.62 : pulse)
         }
-        if (body && (id === activeId || (node?.inDegree ?? 0) >= 4)) {
-          body.rotation.y += 0.003
-          body.rotation.x += 0.0015
+        if (body && id === activeId && !reducedMotion) {
+          body.rotation.y += 0.0015 * deltaScale
+          body.rotation.x += 0.00075 * deltaScale
         }
       }
-      stars.rotation.y += 0.00004
-      stars.rotation.x += 0.000015
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (!reducedMotion) {
+        stars.rotation.y += 0.000025 * deltaScale
+        stars.rotation.x += 0.000009 * deltaScale
         const parallax = parallaxCurrentRef.current
         const target = pointerDownRef.current ? { x: 0, y: 0 } : parallaxTargetRef.current
         const previousX = parallax.x
@@ -616,24 +566,36 @@ export default function CodebaseGraph({
           camera.position.x += (parallax.x - previousX) * 5
           camera.position.y -= (parallax.y - previousY) * 3
         }
-        dust.rotation.y += 0.00008
-        dust.position.y = Math.sin(performance.now() * 0.00012) * 4
-        rain.position.y -= 0.08
-        rain.position.x += 0.025
+        dust.rotation.y += 0.00005 * deltaScale
+        dust.position.y = Math.sin(time * 0.12) * 2
+        rain.position.y -= 0.05 * deltaScale
+        rain.position.x += 0.016 * deltaScale
         if (rain.position.y < -100) rain.position.y = 100
-        if (rippleTextureRef.current) rippleTextureRef.current.offset.x += 0.00004
+        for (const node of dataRef.current.nodes) {
+          if (node.fx != null || node.fy != null || node.fz != null) continue
+          const phase = driftPhases.get(node.id) ?? 0
+          const previousTime = time - deltaScale / 60
+          node.x = (node.x ?? 0) + (Math.sin(time * 0.22 + phase) - Math.sin(previousTime * 0.22 + phase)) * 0.18
+          node.y = (node.y ?? 0) + (Math.sin(time * 0.19 + phase * 1.7) - Math.sin(previousTime * 0.19 + phase * 1.7)) * 0.12
+          node.z = (node.z ?? 0) + (Math.cos(time * 0.2 + phase) - Math.cos(previousTime * 0.2 + phase)) * 0.16
+        }
       }
     }
-    animate()
+    animate(performance.now())
     return () => cancelAnimationFrame(frame)
-  }, [autoOrbit, dust, highlightedIds, impactWaves, rain, simulateEdit, stars])
+  }, [autoOrbit, driftPhases, dust, highlightedIds, impactWaves, rain, reducedMotion, simulateEdit, stars, tier2Ready])
 
   useEffect(() => () => {
     if (cameraTimerRef.current !== null) window.cancelAnimationFrame(cameraTimerRef.current)
   }, [])
 
   return (
-    <div className="graph-canvas" onPointerDown={() => { pointerDownRef.current = true; onInteraction() }}>
+    <div
+      className="graph-canvas"
+      role="region"
+      aria-label="3D dependency graph. Search for files to inspect them, drag to orbit, and scroll to zoom."
+      onPointerDown={() => { pointerDownRef.current = true; onInteraction() }}
+    >
       <ForceGraph3D
         ref={graphRef}
         graphData={data}
@@ -653,11 +615,12 @@ export default function CodebaseGraph({
         linkDirectionalArrowRelPos={0.86}
         linkDirectionalArrowColor={linkColor}
         linkDirectionalParticles={(link: GraphLink) => {
+          if (reducedMotion) return 0
           if (simulateEdit && impactWaves) {
             const source = endpointId(link.source)
             const target = endpointId(link.target)
             if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return 3
-            if (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target)) return 2
+            if (tier2Ready && (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target))) return 2
             return 0
           }
           return highlightedIds && !isHighlightedLink(link) ? 0 : link.isCircular ? 3 : 1
@@ -667,14 +630,14 @@ export default function CodebaseGraph({
         linkDirectionalParticleColor={(link: GraphLink) => {
           const source = endpointId(link.source)
           const target = endpointId(link.target)
-          if (simulateEdit && impactWaves?.tier1.includes(source) || simulateEdit && impactWaves?.tier1.includes(target)) return '#E04836'
-          if (simulateEdit && impactWaves?.tier2.includes(source) || simulateEdit && impactWaves?.tier2.includes(target)) return '#E8943A'
+          if (simulateEdit && (impactWaves?.tier1.includes(source) || impactWaves?.tier1.includes(target))) return '#E04836'
+          if (simulateEdit && tier2Ready && (impactWaves?.tier2.includes(source) || impactWaves?.tier2.includes(target))) return '#E8943A'
           return link.isCircular ? '#EF4444' : '#9DB7D8'
         }}
-        d3AlphaDecay={0.03}
-        d3VelocityDecay={0.3}
-        warmupTicks={40}
-        cooldownTicks={120}
+        d3AlphaDecay={0.035}
+        d3VelocityDecay={0.38}
+        warmupTicks={48}
+        cooldownTicks={180}
         onNodeClick={(node: GraphNode) => {
           onInteraction()
           onSelect(node)
