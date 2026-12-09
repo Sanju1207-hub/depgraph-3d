@@ -1,6 +1,6 @@
 # Codebase X-Ray 3D
 
-Client-side dependency explorer for TypeScript and JavaScript repositories. After a short intro, it opens a 35-file sample graph with one circular dependency and two orphan files. The workspace docks the graph between file filters and the inspector.
+Client-side dependency explorer for TypeScript and JavaScript repositories. It opens directly into a 35-file sample graph with one circular dependency and two orphan files. The graph remains full-screen while compact controls and the inspector float above it.
 
 ## Run locally
 
@@ -32,7 +32,7 @@ Use **Token** to save a GitHub Personal Access Token in `sessionStorage` for the
 
 - Click a node to open its inspector and focus the graph. Use the import and dependent rows to jump between files.
 - Focus **Find file** with `/` or **Ctrl+K**; type to filter, use arrow keys to move, and Enter to focus a file.
-- Press **Escape** to clear search, close the token field, or deselect the current file.
+- Press **Escape** to clear search, close the token field, or deselect the current file. Press **F** to fit the graph.
 - Drag to orbit; scroll to zoom. Pointer movement pauses auto-orbit.
 - Use **Cycles only** and **Orphans** in the module map to filter the graph.
 - Choose **Sample** to restore the bundled graph.
@@ -49,7 +49,7 @@ Selecting a file or opening **Simulate Edit** affects only the existing in-memor
 
 ### Workspace and 3D view
 
-The interface uses IBM Plex Sans, JetBrains Mono, a warm charcoal workspace, and a single lime accent. Docked header, module map, inspector, and status rail frame the graph without glass panels. The spatial scene uses exponential fog, directional lighting, force-directed relaxation, a low-opacity orientation grid, and architectural node meshes. Selection rings, cycle emphasis, and blast-radius signals stay crisp. Reduced-motion preferences disable camera auto-orbit, particle drift, and edge pulses.
+The interface uses IBM Plex Sans, JetBrains Mono, ink-charcoal depth, and a restrained amber accent. Compact matte controls leave the graph full-screen. The spatial scene uses exponential fog, a procedural studio environment, calibrated directional lighting, force-directed relaxation, a low-opacity orientation grid, and architectural node meshes. Selection rings, cycle emphasis, and blast-radius signals stay crisp. Reduced-motion preferences disable camera auto-orbit, particle drift, and edge pulses.
 
 The WebGL capability check runs before the renderer is lazy-loaded. If WebGL is unavailable, the graph fails to initialize, or its context is lost, the app explains the issue and offers a retry plus a selectable 2D file/dependency summary. The repository inspector remains available from that list.
 

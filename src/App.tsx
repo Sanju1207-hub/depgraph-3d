@@ -1,7 +1,5 @@
-import { useCallback, useState } from 'react'
 import GraphCanvas from './components/GraphCanvas'
 import Hud from './components/Hud'
-import IntroSplash from './components/IntroSplash'
 import { getRepositoryHealthGrade } from './engine/graphAnalyzer'
 import { useGraphControls } from './hooks/useGraphControls'
 import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion'
@@ -9,12 +7,14 @@ import { useRepositorySession } from './hooks/useRepositorySession'
 import './App.css'
 
 function App() {
-  const [showIntro, setShowIntro] = useState(true)
   const session = useRepositorySession()
   const graph = useGraphControls()
   const prefersReducedMotion = usePrefersReducedMotion()
   const autoOrbit = graph.autoOrbit && !prefersReducedMotion
-  const dismissIntro = useCallback(() => setShowIntro(false), [])
+  const flyTo = (id: string) => {
+    graph.pauseOrbit()
+    graph.flyToNode(id)
+  }
 
   const loadSample = () => {
     session.loadSample()
@@ -33,7 +33,7 @@ function App() {
 
   return (
     <main className="app-shell">
-      <div className="app-content" inert={showIntro} aria-hidden={showIntro}>
+      <div className="app-content">
         <GraphCanvas
           data={session.data}
           selectedId={graph.selected?.id ?? null}
@@ -62,7 +62,7 @@ function App() {
           onToggleCircular={graph.toggleCircularOnly}
           onToggleOrphans={graph.toggleOrphans}
           onSelect={graph.selectNode}
-          onFlyTo={graph.flyToNode}
+          onFlyTo={flyTo}
           onDismissError={session.dismissError}
           simulateEdit={graph.simulateEdit}
           onToggleSimulate={graph.toggleSimulateEdit}
@@ -74,7 +74,6 @@ function App() {
           healthGrade={getRepositoryHealthGrade(session.data.nodes)}
         />
       </div>
-      <IntroSplash show={showIntro} reducedMotion={prefersReducedMotion} onDismiss={dismissIntro} />
     </main>
   )
 }

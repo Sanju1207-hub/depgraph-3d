@@ -9,7 +9,7 @@ import {
   FogExp2,
   GridHelper,
   Group,
-  HemisphereLight,
+  AmbientLight,
   IcosahedronGeometry,
   LineBasicMaterial,
   Mesh,
@@ -24,6 +24,8 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three'
+import { PMREMGenerator } from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { getBlastRadius, getImports, getTieredImpact } from '../engine/graphAnalyzer'
 import type { CodebaseGraphData, GraphLink, GraphNode } from '../engine/types'
@@ -53,26 +55,17 @@ const gatePillarGeometry = new CylinderGeometry(0.13, 0.18, 4.8, 6)
 const ringGeometry = new TorusGeometry(4.5, 0.075, 6, 48)
 const ringMaterial = new MeshBasicMaterial({ color: '#E7EDF7', transparent: true, opacity: 0.48 })
 const selectedRingMaterial = new MeshBasicMaterial({ color: '#ECEAE4', transparent: true, opacity: 0.74 })
-const tier1RingMaterial = new MeshBasicMaterial({ color: '#E04836', transparent: true, opacity: 0.86 })
-const tier2RingMaterial = new MeshBasicMaterial({ color: '#E8943A', transparent: true, opacity: 0.78 })
-const cycleRingMaterial = new MeshBasicMaterial({ color: '#E04836', transparent: true, opacity: 0.72 })
+const tier1RingMaterial = new MeshBasicMaterial({ color: '#E5484D', transparent: true, opacity: 0.76 })
+const tier2RingMaterial = new MeshBasicMaterial({ color: '#F59E0B', transparent: true, opacity: 0.68 })
+const cycleRingMaterial = new MeshBasicMaterial({ color: '#E5484D', transparent: true, opacity: 0.66 })
 const lanternCoreMaterial = new MeshStandardMaterial({ color: '#C6A36B', emissive: '#9B622C', emissiveIntensity: 0.24, roughness: 0.38, metalness: 0.24 })
-const lanternCageMaterial = new MeshBasicMaterial({ color: '#E8943A', wireframe: true, transparent: true, opacity: 0.5 })
-const gateMaterial = new MeshStandardMaterial({ color: '#243B42', emissive: '#54B9C1', emissiveIntensity: 0.23, metalness: 0.72, roughness: 0.28 })
-const cycleNodeMaterial = new MeshStandardMaterial({ color: '#451C20', emissive: '#E04836', emissiveIntensity: 0.34, roughness: 0.38, metalness: 0.18 })
+const lanternCageMaterial = new MeshBasicMaterial({ color: '#F59E0B', wireframe: true, transparent: true, opacity: 0.38 })
+const gateMaterial = new MeshStandardMaterial({ color: '#45464a', emissive: '#77736b', emissiveIntensity: 0.08, metalness: 0.38, roughness: 0.36 })
+const cycleNodeMaterial = new MeshStandardMaterial({ color: '#451C20', emissive: '#E5484D', emissiveIntensity: 0.2, roughness: 0.36, metalness: 0.22 })
 const hubNodeMaterial = new MeshStandardMaterial({ color: '#30251A', emissive: '#9B622C', emissiveIntensity: 0.12, metalness: 0.55, roughness: 0.42 })
 const materialCache = new Map<string, MeshStandardMaterial>()
 const frostedMaterialCache = new Map<string, MeshPhysicalMaterial>()
 const linkMaterialCache = new Map<string, LineBasicMaterial>()
-const starGeometry = new BufferGeometry()
-const starPositions = new Float32Array(1500)
-let seed = 41
-for (let index = 0; index < starPositions.length; index += 1) {
-  seed = (seed * 16807) % 2147483647
-  starPositions[index] = (seed / 2147483647 - 0.5) * 950
-}
-starGeometry.setAttribute('position', new Float32BufferAttribute(starPositions, 3))
-const starMaterial = new PointsMaterial({ color: '#A8B4C7', size: 0.8, transparent: true, opacity: 0.22, sizeAttenuation: true })
 
 function nodeMaterial(color: string, dimmed = false): MeshStandardMaterial {
   const key = `${color}:${dimmed ? 'dim' : 'bright'}`
@@ -81,11 +74,11 @@ function nodeMaterial(color: string, dimmed = false): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     color,
     emissive: color,
-    emissiveIntensity: dimmed ? 0.025 : 0.16,
-    roughness: 0.48,
-    metalness: 0.08,
+    emissiveIntensity: dimmed ? 0.015 : 0.08,
+    roughness: 0.36,
+    metalness: 0.22,
     transparent: dimmed,
-    opacity: dimmed ? 0.08 : 1,
+    opacity: dimmed ? 0.035 : 1,
     depthWrite: !dimmed,
   })
   materialCache.set(key, material)
@@ -108,12 +101,12 @@ function frostedMaterial(color: string, dimmed: boolean): MeshPhysicalMaterial {
   const material = new MeshPhysicalMaterial({
     color: '#111820',
     emissive: color,
-    emissiveIntensity: dimmed ? 0.02 : 0.11,
-    roughness: 0.42,
-    metalness: 0.34,
+    emissiveIntensity: dimmed ? 0.01 : 0.06,
+    roughness: 0.38,
+    metalness: 0.22,
     transmission: 0,
     transparent: dimmed,
-    opacity: dimmed ? 0.1 : 1,
+    opacity: dimmed ? 0.035 : 1,
     depthWrite: !dimmed,
     clearcoat: 0.62,
     clearcoatRoughness: 0.24,
@@ -146,11 +139,13 @@ export default function GraphRenderer({
   const dataRef = useRef(data)
   const nodesByIdRef = useRef(new Map(data.nodes.map((node) => [node.id, node])))
   const cameraTimerRef = useRef<number | null>(null)
+  const contextRestoreTimerRef = useRef<number | null>(null)
   const orbitAngleRef = useRef(0)
   const previousFrameTimeRef = useRef(0)
   const parallaxTargetRef = useRef({ x: 0, y: 0 })
   const parallaxCurrentRef = useRef({ x: 0, y: 0 })
   const pointerDownRef = useRef(false)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [tier2ReadyForNode, setTier2ReadyForNode] = useState<string | null>(null)
   const reducedMotion = usePrefersReducedMotion()
   const tier2Ready = simulateEdit && impactNodeId !== null && tier2ReadyForNode === impactNodeId
@@ -165,7 +160,6 @@ export default function GraphRenderer({
     node.id,
     node.id.split('').reduce((sum, character) => sum + character.charCodeAt(0), 0) * 0.017,
   ])), [data.nodes])
-  const stars = useMemo(() => new Points(starGeometry, starMaterial), [])
   const dustGeometry = useMemo(() => {
     const geometry = new BufferGeometry()
     const positions = new Float32Array(180 * 3)
@@ -184,18 +178,6 @@ export default function GraphRenderer({
     opacity: 0.22,
     sizeAttenuation: true,
   })), [dustGeometry])
-  const rain = useMemo(() => {
-    const geometry = new BufferGeometry()
-    const positions = new Float32Array(210 * 3)
-    let value = 917
-    for (let index = 0; index < positions.length; index += 1) {
-      value = (value * 16807) % 2147483647
-      positions[index] = (value / 2147483647 - 0.5) * 460
-    }
-    geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
-    return new Points(geometry, new PointsMaterial({ color: '#8198A5', size: 0.25, transparent: true, opacity: 0.17, sizeAttenuation: true }))
-  }, [])
-
   useEffect(() => {
     selectedRef.current = selectedId
     dataRef.current = data
@@ -232,6 +214,9 @@ export default function GraphRenderer({
     const isCircular = node.isCircular
     group.userData.kind = isCircular ? 'cycle' : isHub ? 'hub' : isEntry ? 'entry' : 'module'
     const geometry = isEntry ? entryGeometry : isHub || isCircular ? hubGeometry : sphereGeometry
+    const degreeScale = Math.min(1.34, 0.82 + Math.log1p(node.inDegree + node.outDegree) * 0.1 + Math.log1p(node.lines) * 0.025)
+    group.userData.baseScale = degreeScale
+    group.scale.setScalar(degreeScale)
     const material = isCircular
       ? cycleNodeMaterial
       : isHub
@@ -275,13 +260,17 @@ export default function GraphRenderer({
       const impact = getTieredImpact(impactNodeId, data.links, data.nodes.length)
       return new Set([impactNodeId, ...impact.tier1, ...impact.tier2])
     }
-    if (!selectedId) return null
-    const ids = new Set([selectedId, ...getImports(selectedId, data.links), ...getBlastRadius(selectedId, data.links)])
+    const activeId = selectedId ?? hoveredId
+    if (!activeId) return null
+    const ids = new Set([activeId, ...getImports(activeId, data.links), ...getBlastRadius(activeId, data.links)])
     return ids
-  }, [data.links, data.nodes.length, impactNodeId, selectedId, simulateEdit])
+  }, [data.links, data.nodes.length, hoveredId, impactNodeId, selectedId, simulateEdit])
   const impactWaves = useMemo(() => simulateEdit && impactNodeId
     ? getTieredImpact(impactNodeId, data.links, data.nodes.length)
     : null, [data.links, data.nodes.length, impactNodeId, simulateEdit])
+  const impactAffectedIds = useMemo(() => impactWaves && impactNodeId
+    ? new Set([impactNodeId, ...impactWaves.tier1, ...impactWaves.tier2])
+    : null, [impactNodeId, impactWaves])
   useEffect(() => {
     const nodeIds = new Set(data.nodes.map((node) => node.id))
     for (const id of objectsRef.current.keys()) {
@@ -299,33 +288,35 @@ export default function GraphRenderer({
     return true
   }, [circularOnly, data.nodes, showOrphans])
   const isHighlightedLink = useCallback((link: GraphLink) => !highlightedIds
-    || highlightedIds.has(endpointId(link.source))
-    || highlightedIds.has(endpointId(link.target)), [highlightedIds])
+    || (highlightedIds.has(endpointId(link.source))
+      && highlightedIds.has(endpointId(link.target))), [highlightedIds])
   const linkColor = useCallback((link: GraphLink) => {
     const source = endpointId(link.source)
     const target = endpointId(link.target)
     if (simulateEdit && impactWaves) {
-      if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return '#E04836'
-      if (tier2Ready && (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target))) return '#E8943A'
-      return '#1D2227'
+      if (!impactAffectedIds?.has(source) || !impactAffectedIds.has(target)) return '#17191e'
+      if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return '#E5484D'
+      if (tier2Ready && (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target))) return '#F59E0B'
+      return '#17191e'
     }
-    if (link.isCircular) return '#EF4444'
-    if (highlightedIds && !isHighlightedLink(link)) return '#343a45'
-    return '#667487'
-  }, [highlightedIds, impactWaves, isHighlightedLink, simulateEdit, tier2Ready])
+    if (link.isCircular) return '#E5484D'
+    if (highlightedIds && !isHighlightedLink(link)) return '#25272d'
+    return '#8d8d89'
+  }, [highlightedIds, impactAffectedIds, impactWaves, isHighlightedLink, simulateEdit, tier2Ready])
   const linkLineMaterial = useCallback((link: GraphLink) => {
     const source = endpointId(link.source)
     const target = endpointId(link.target)
     if (simulateEdit && impactWaves) {
-      if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return linkMaterial('#E04836', 0.92)
-      if (tier2Ready && (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target))) return linkMaterial('#E8943A', 0.82)
-      return linkMaterial('#1D2227', 0.12)
+      if (!impactAffectedIds?.has(source) || !impactAffectedIds.has(target)) return linkMaterial('#17191e', 0.03)
+      if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return linkMaterial('#E5484D', 0.72)
+      if (tier2Ready && (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target))) return linkMaterial('#F59E0B', 0.58)
+      return linkMaterial('#17191e', 0.03)
     }
-    if (link.isCircular) return linkMaterial('#EF4444', 0.92)
-    if (highlightedIds && !isHighlightedLink(link)) return linkMaterial('#343a45', 0.08)
-    return linkMaterial('#667487', highlightedIds ? 0.68 : 0.48)
-  }, [highlightedIds, impactWaves, isHighlightedLink, simulateEdit, tier2Ready])
-  const linkWidth = useCallback((link: GraphLink) => link.isCircular ? 1.15 : 0.45, [])
+    if (link.isCircular) return linkMaterial('#E5484D', 0.66)
+    if (highlightedIds && !isHighlightedLink(link)) return linkMaterial('#25272d', 0.03)
+    return linkMaterial('#8d8d89', highlightedIds ? 0.52 : 0.14)
+  }, [highlightedIds, impactAffectedIds, impactWaves, isHighlightedLink, simulateEdit, tier2Ready])
+  const linkWidth = useCallback((link: GraphLink) => link.isCircular ? 0.9 : 0.34, [])
 
   const flyToPoint = useCallback((position: Vector3, target: Vector3, durationOverride?: number) => {
     const graph = graphRef.current
@@ -358,13 +349,53 @@ export default function GraphRenderer({
       flyToPoint(new Vector3(0, 40, 260), new Vector3(0, 0, 0))
       return
     }
+    if (id === '__fit__') {
+      const nodes = dataRef.current.nodes
+      if (!nodes.length) return
+      const bounds = {
+        minX: Number.POSITIVE_INFINITY,
+        minY: Number.POSITIVE_INFINITY,
+        minZ: Number.POSITIVE_INFINITY,
+        maxX: Number.NEGATIVE_INFINITY,
+        maxY: Number.NEGATIVE_INFINITY,
+        maxZ: Number.NEGATIVE_INFINITY,
+      }
+      for (const node of nodes) {
+        const x = typeof node.x === 'number' && Number.isFinite(node.x) ? node.x : 0
+        const y = typeof node.y === 'number' && Number.isFinite(node.y) ? node.y : 0
+        const z = typeof node.z === 'number' && Number.isFinite(node.z) ? node.z : 0
+        bounds.minX = Math.min(bounds.minX, x)
+        bounds.minY = Math.min(bounds.minY, y)
+        bounds.minZ = Math.min(bounds.minZ, z)
+        bounds.maxX = Math.max(bounds.maxX, x)
+        bounds.maxY = Math.max(bounds.maxY, y)
+        bounds.maxZ = Math.max(bounds.maxZ, z)
+      }
+      const target = new Vector3(
+        (bounds.minX + bounds.maxX) / 2,
+        (bounds.minY + bounds.maxY) / 2,
+        (bounds.minZ + bounds.maxZ) / 2,
+      )
+      const extent = Math.max(
+        bounds.maxX - bounds.minX,
+        bounds.maxY - bounds.minY,
+        bounds.maxZ - bounds.minZ,
+      )
+      const distance = Math.min(480, Math.max(185, extent * 1.65))
+      const offset = new Vector3(distance * 0.08, distance * 0.2, distance)
+      flyToPoint(target.clone().add(offset), target, 700)
+      return
+    }
     const node = dataRef.current.nodes.find((candidate) => candidate.id === id)
     if (!node) return
     const target = new Vector3(node.x ?? 0, node.y ?? 0, node.z ?? 0)
     const direction = target.clone().normalize()
     if (!direction.length()) direction.set(0, 0, 1)
-    const position = target.clone().add(direction.multiplyScalar(40)).add(new Vector3(14, 8, 0))
-    flyToPoint(position, target, 1250)
+    const distance = 44
+    const focusTarget = target.clone()
+    if (window.matchMedia('(max-width: 700px)').matches) focusTarget.y -= 12
+    const position = focusTarget.clone().add(direction.multiplyScalar(distance)).add(new Vector3(14, 8, 0))
+    flyToPoint(position, focusTarget, 1250)
   }, [flyToPoint])
 
   useEffect(() => {
@@ -376,14 +407,37 @@ export default function GraphRenderer({
     if (!graph) return
     const canvas = graph.renderer().domElement
     graph.renderer().setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    let contextLost = false
     const onContextLost = (event: Event) => {
       event.preventDefault()
-      onWebGLError(new Error('The WebGL context was lost. Retry 3D or use the 2D file list below.'))
+      contextLost = true
+      contextRestoreTimerRef.current = window.setTimeout(() => {
+        if (contextLost) onWebGLError(new Error('The WebGL context was lost. Retry 3D or use the 2D file list below.'))
+      }, 2500)
+    }
+    const onContextRestored = () => {
+      contextLost = false
+      if (contextRestoreTimerRef.current !== null) window.clearTimeout(contextRestoreTimerRef.current)
+      contextRestoreTimerRef.current = null
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      graph.renderer().setPixelRatio(Math.min(window.devicePixelRatio, 2))
+      graph.renderer().setSize(width, height)
+      const camera = graph.camera()
+      if (camera instanceof PerspectiveCamera && width && height) {
+        camera.aspect = width / height
+        camera.updateProjectionMatrix()
+      }
     }
     canvas.addEventListener('webglcontextlost', onContextLost)
+    canvas.addEventListener('webglcontextrestored', onContextRestored)
     const scene = graph.scene()
-    scene.background = new Color(0x0c110e)
-    scene.fog = new FogExp2(0x0c110e, 0.0022)
+    scene.background = new Color(0x0a0b0e)
+    scene.fog = new FogExp2(0x0a0b0e, 0.0011)
+    const environment = new RoomEnvironment()
+    const pmrem = new PMREMGenerator(graph.renderer())
+    const environmentTarget = pmrem.fromScene(environment)
+    scene.environment = environmentTarget.texture
     const camera = graph.camera()
     if (camera instanceof PerspectiveCamera) {
       camera.fov = 43
@@ -391,14 +445,13 @@ export default function GraphRenderer({
     }
     camera.position.set(0, 0, 185)
     camera.lookAt(0, 0, 0)
-    scene.add(stars)
-    if (!reducedMotion) scene.add(dust, rain)
-    const fill = new HemisphereLight('#C8D1DC', '#151A20', 0.72)
+    if (!reducedMotion) scene.add(dust)
+    const fill = new AmbientLight('#bbc1ca', 0.52)
     scene.add(fill)
-    const keyLight = new DirectionalLight('#DCE4EC', 1.25)
+    const keyLight = new DirectionalLight('#d5d9df', 1.35)
     keyLight.position.set(-85, 110, 95)
     scene.add(keyLight)
-    const rimLight = new DirectionalLight('#8299B0', 0.42)
+    const rimLight = new DirectionalLight('#cf8060', 0.7)
     rimLight.position.set(95, 28, -105)
     scene.add(rimLight)
     const grid = new GridHelper(520, 52, '#34443A', '#1B2720')
@@ -412,45 +465,45 @@ export default function GraphRenderer({
     scene.add(grid)
     const controls = graph.controls() as OrbitControls
     controls.enableDamping = true
-    controls.dampingFactor = 0.075
+    controls.dampingFactor = 0.055
     controls.rotateSpeed = 0.72
     controls.zoomSpeed = 0.86
+    const container = canvas.parentElement
+    const resizeObserver = container ? new ResizeObserver(() => {
+      const currentGraph = graphRef.current
+      if (!currentGraph || !container.isConnected) return
+      const width = container.clientWidth
+      const height = container.clientHeight
+      if (!width || !height) return
+      currentGraph.renderer().setPixelRatio(Math.min(window.devicePixelRatio, 2))
+      currentGraph.renderer().setSize(width, height)
+      const camera = currentGraph.camera()
+      if (camera instanceof PerspectiveCamera) {
+        camera.aspect = width / height
+        camera.updateProjectionMatrix()
+      }
+    }) : null
+    resizeObserver?.observe(container as HTMLElement)
     return () => {
-      scene.remove(stars, dust, rain, fill, keyLight, rimLight, grid)
+      resizeObserver?.disconnect()
+      scene.remove(dust, fill, keyLight, rimLight, grid)
       canvas.removeEventListener('webglcontextlost', onContextLost)
+      canvas.removeEventListener('webglcontextrestored', onContextRestored)
+      if (contextRestoreTimerRef.current !== null) window.clearTimeout(contextRestoreTimerRef.current)
+      contextRestoreTimerRef.current = null
+      scene.environment = null
+      environmentTarget.dispose()
+      environment.dispose()
+      pmrem.dispose()
       grid.geometry.dispose()
       for (const material of gridMaterials) material.dispose()
     }
-  }, [dust, onWebGLError, rain, reducedMotion, stars])
+  }, [dust, onWebGLError, reducedMotion])
 
   useEffect(() => () => {
-    for (const geometry of [sphereGeometry, hubGeometry, lanternCoreGeometry, lanternCageGeometry, entryGeometry, entryRingGeometry, gatePillarGeometry, ringGeometry, starGeometry]) {
-      geometry.dispose()
-    }
-    for (const material of [
-      ringMaterial,
-      selectedRingMaterial,
-      tier1RingMaterial,
-      tier2RingMaterial,
-      cycleRingMaterial,
-      lanternCoreMaterial,
-      lanternCageMaterial,
-      gateMaterial,
-      cycleNodeMaterial,
-      hubNodeMaterial,
-      ...materialCache.values(),
-      ...frostedMaterialCache.values(),
-      ...linkMaterialCache.values(),
-      dust.material as PointsMaterial,
-      rain.material as PointsMaterial,
-      stars.material as PointsMaterial,
-    ]) {
-      material.dispose()
-    }
-    materialCache.clear()
-    frostedMaterialCache.clear()
-    linkMaterialCache.clear()
-  }, [dust, rain, stars])
+    dustGeometry.dispose()
+    dust.material.dispose()
+  }, [dust, dustGeometry])
 
   useEffect(() => {
     let frame = 0
@@ -472,10 +525,11 @@ export default function GraphRenderer({
       }
       const activeId = selectedRef.current ?? hoveredRef.current
       for (const [id, group] of objectsRef.current) {
-        const dimmed = (selectedRef.current !== null || simulateEdit)
-          && id !== selectedRef.current
+        const dimmed = (activeId !== null || simulateEdit)
+          && id !== activeId
           && !highlightedIds?.has(id)
-        const desiredScale = dimmed ? 0.62 : 1
+        const baseScale = group.userData.baseScale as number
+        const desiredScale = baseScale * (dimmed ? 0.62 : 1)
         group.scale.setScalar(reducedMotion ? desiredScale : group.scale.x + (desiredScale - group.scale.x) * 0.12)
         const ring = group.userData.selectionRing as Mesh
         if (ring instanceof Mesh) {
@@ -497,8 +551,8 @@ export default function GraphRenderer({
         const body = group.userData.nodeBody as Mesh
         const node = nodesByIdRef.current.get(id)
         if (body instanceof Mesh && node) {
-          if (simulateEdit && impactWaves?.tier1.includes(id)) body.material = nodeMaterial('#E04836')
-          else if (simulateEdit && impactWaves?.tier2.includes(id)) body.material = nodeMaterial('#E8943A')
+          if (simulateEdit && impactWaves?.tier1.includes(id)) body.material = nodeMaterial('#E5484D')
+          else if (simulateEdit && impactWaves?.tier2.includes(id)) body.material = nodeMaterial('#F59E0B')
           else if (id === selectedRef.current && simulateEdit) body.material = nodeMaterial('#F3BE6E')
           else if (dimmed) body.material = nodeMaterial(node.color, true)
           else if (group.userData.kind === 'module') body.material = frostedMaterial(node.color, false)
@@ -515,7 +569,7 @@ export default function GraphRenderer({
         if (core && !reducedMotion && id === activeId) core.scale.setScalar(1 + Math.sin(time * 2) * 0.025)
         if (group.userData.kind === 'cycle' && !reducedMotion) {
           const pulse = 1 + Math.sin(time * 3.5) * 0.035
-          group.scale.setScalar(dimmed ? 0.62 : pulse)
+          group.scale.setScalar(baseScale * (dimmed ? 0.62 : pulse))
         }
         if (body && id === activeId && !reducedMotion) {
           body.rotation.y += 0.0015 * deltaScale
@@ -523,8 +577,6 @@ export default function GraphRenderer({
         }
       }
       if (!reducedMotion) {
-        stars.rotation.y += 0.000025 * deltaScale
-        stars.rotation.x += 0.000009 * deltaScale
         const parallax = parallaxCurrentRef.current
         const target = pointerDownRef.current ? { x: 0, y: 0 } : parallaxTargetRef.current
         const previousX = parallax.x
@@ -538,9 +590,6 @@ export default function GraphRenderer({
         }
         dust.rotation.y += 0.00005 * deltaScale
         dust.position.y = Math.sin(time * 0.12) * 2
-        rain.position.y -= 0.05 * deltaScale
-        rain.position.x += 0.016 * deltaScale
-        if (rain.position.y < -100) rain.position.y = 100
         for (const node of dataRef.current.nodes) {
           if (node.fx != null || node.fy != null || node.fz != null) continue
           const phase = driftPhases.get(node.id) ?? 0
@@ -553,10 +602,14 @@ export default function GraphRenderer({
     }
     animate(performance.now())
     return () => cancelAnimationFrame(frame)
-  }, [autoOrbit, driftPhases, dust, highlightedIds, impactWaves, rain, reducedMotion, simulateEdit, stars, tier2Ready])
+  }, [autoOrbit, driftPhases, dust, highlightedIds, impactWaves, reducedMotion, simulateEdit, tier2Ready])
 
   useEffect(() => () => {
     if (cameraTimerRef.current !== null) window.cancelAnimationFrame(cameraTimerRef.current)
+  }, [])
+  useEffect(() => () => {
+    document.documentElement.classList.remove('graph-node-hover')
+    window.dispatchEvent(new CustomEvent('xray-node-hover', { detail: false }))
   }, [])
 
   return (
@@ -569,7 +622,7 @@ export default function GraphRenderer({
       <ForceGraph3D
         ref={graphRef}
         graphData={data}
-        backgroundColor="#0C110E"
+        backgroundColor="#0A0B0E"
         showNavInfo={false}
         nodeId="id"
         nodeLabel={(node: GraphNode) => `${node.id}\n${node.inDegree} imports · ${node.outDegree} dependents`}
@@ -581,7 +634,8 @@ export default function GraphRenderer({
         linkColor={linkColor}
         linkMaterial={linkLineMaterial}
         linkWidth={linkWidth}
-        linkDirectionalArrowLength={1.6}
+        linkCurvature={0.16}
+        linkDirectionalArrowLength={1.1}
         linkDirectionalArrowRelPos={0.86}
         linkDirectionalArrowColor={linkColor}
         linkDirectionalParticles={(link: GraphLink) => {
@@ -589,20 +643,22 @@ export default function GraphRenderer({
           if (simulateEdit && impactWaves) {
             const source = endpointId(link.source)
             const target = endpointId(link.target)
+            if (!impactAffectedIds?.has(source) || !impactAffectedIds.has(target)) return 0
             if (impactWaves.tier1.includes(source) || impactWaves.tier1.includes(target)) return 3
             if (tier2Ready && (impactWaves.tier2.includes(source) || impactWaves.tier2.includes(target))) return 2
             return 0
           }
-          return highlightedIds && !isHighlightedLink(link) ? 0 : link.isCircular ? 3 : 1
+          if (highlightedIds) return isHighlightedLink(link) ? 1 : 0
+          return link.isCircular ? 1 : 0
         }}
         linkDirectionalParticleSpeed={(link: GraphLink) => link.isCircular ? 0.009 : 0.0035}
         linkDirectionalParticleWidth={(link: GraphLink) => link.isCircular ? 1.5 : 0.8}
         linkDirectionalParticleColor={(link: GraphLink) => {
           const source = endpointId(link.source)
           const target = endpointId(link.target)
-          if (simulateEdit && (impactWaves?.tier1.includes(source) || impactWaves?.tier1.includes(target))) return '#E04836'
-          if (simulateEdit && tier2Ready && (impactWaves?.tier2.includes(source) || impactWaves?.tier2.includes(target))) return '#E8943A'
-          return link.isCircular ? '#EF4444' : '#9DB7D8'
+          if (simulateEdit && (impactWaves?.tier1.includes(source) || impactWaves?.tier1.includes(target))) return '#E5484D'
+          if (simulateEdit && tier2Ready && (impactWaves?.tier2.includes(source) || impactWaves?.tier2.includes(target))) return '#F59E0B'
+          return link.isCircular ? '#E5484D' : '#f0b955'
         }}
         d3AlphaDecay={0.035}
         d3VelocityDecay={0.38}
@@ -615,6 +671,9 @@ export default function GraphRenderer({
         }}
         onNodeHover={(node: GraphNode | null) => {
           hoveredRef.current = node?.id ?? null
+          setHoveredId(node?.id ?? null)
+          document.documentElement.classList.toggle('graph-node-hover', Boolean(node))
+          window.dispatchEvent(new CustomEvent('xray-node-hover', { detail: Boolean(node) }))
         }}
         onBackgroundClick={() => {
           onInteraction()
